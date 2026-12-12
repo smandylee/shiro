@@ -463,6 +463,8 @@ ElevenLabs 스트리밍 TTS 가 붙었고, 음량을 분석해서 입이 움직�
 
 최신이 위.
 
+### 2026-12-12 — `intimacy.ts` 를 주인님이 직접 고친 판으로 서버에 교체 (서버 시각 12/12 14:07 반영, 이전 파일 `src/llm/intimacy.ts.prev-20261212-220652`; 되돌리기: `cd ~/orchestrator/src/llm && cp -a intimacy.ts.prev-20261212-220652 intimacy.ts && sudo systemctl restart shiro-orchestrator`): 11/20 판에 절정 교성 줄과 하트 허용 줄이 더해졌다. 깃 밖 파일이라 커밋은 WORKLOG 만
+
 ### 2026-11-27 — "시로 홈" 웹앱 디자인 시안, 그리고 이것저것 상의
 
 웹앱 시안(PC 4화면·휴대폰 4화면)을 만들고 주인님 결정대로 고쳤다 — 위 [다음] 참고. 코드 변경은 없다.
