@@ -81,6 +81,54 @@ export async function listUpcomingEventsRaw(maxResults = 20): Promise<RawEvent[]
     }));
 }
 
+/** An event as the app draws it: timed events have the two instants, all-day ones have dates. */
+export type AppEvent = {
+  id: string;
+  summary: string;
+  allDay: boolean;
+  /** Timed events: ISO instants. */
+  startIso?: string;
+  endIso?: string;
+  /** All-day events: "YYYY-MM-DD"; `endDate` is the day after the last one, as Google gives it. */
+  startDate?: string;
+  endDate?: string;
+  /** Set for one occurrence of a repeating event. */
+  seriesId?: string;
+};
+
+/** Events of the primary calendar from `fromIso` up to `toIso`, repeating ones expanded. For the app's month view. */
+export async function listEventsBetween(fromIso: string, toIso: string): Promise<AppEvent[]> {
+  const calendar = google.calendar({ version: "v3", auth: getAuthedClient() });
+  const res = await calendar.events.list({
+    calendarId: "primary",
+    timeMin: fromIso,
+    timeMax: toIso,
+    maxResults: 250,
+    singleEvents: true,
+    orderBy: "startTime",
+  });
+  return (res.data.items ?? [])
+    .filter((e) => e.id && e.status !== "cancelled" && (e.start?.dateTime || e.start?.date))
+    .map((e) => ({
+      id: e.id!,
+      summary: e.summary ?? "(제목 없음)",
+      allDay: !e.start?.dateTime,
+      ...(e.start?.dateTime ? { startIso: e.start.dateTime, endIso: e.end?.dateTime ?? e.start.dateTime } : {}),
+      ...(!e.start?.dateTime ? { startDate: e.start!.date!, endDate: e.end?.date ?? e.start!.date! } : {}),
+      ...(e.recurringEventId ? { seriesId: e.recurringEventId } : {}),
+    }));
+}
+
+/** Changes the title and/or the times of one event (one occurrence, for a repeating one). Only what is given changes. */
+export async function updateEvent(eventId: string, patch: { summary?: string; startIso?: string; endIso?: string }): Promise<void> {
+  const calendar = google.calendar({ version: "v3", auth: getAuthedClient() });
+  const body: { summary?: string; start?: { dateTime: string; timeZone?: string }; end?: { dateTime: string; timeZone?: string } } = {};
+  if (patch.summary !== undefined) body.summary = patch.summary;
+  if (patch.startIso !== undefined) body.start = hasOffset(patch.startIso) ? { dateTime: patch.startIso } : { dateTime: patch.startIso, timeZone: DEFAULT_TIMEZONE };
+  if (patch.endIso !== undefined) body.end = hasOffset(patch.endIso) ? { dateTime: patch.endIso } : { dateTime: patch.endIso, timeZone: DEFAULT_TIMEZONE };
+  await calendar.events.patch({ calendarId: "primary", eventId, requestBody: body });
+}
+
 export type Repeat = {
   freq: "DAILY" | "WEEKLY" | "MONTHLY";
   count?: number;

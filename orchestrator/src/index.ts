@@ -9,6 +9,7 @@ import { startWatchCommentary } from "./watch.js";
 import { startVoiceInput } from "./voice.js";
 import { startDevTasks } from "./dev.js";
 import { startTaskWatch } from "./taskwatch.js";
+import { startAppServer } from "./app/server.js";
 import { startMinecraft } from "./minecraft/agent.js";
 import { setGoogleAuthAlert } from "./google/client.js";
 import { describeError } from "./google/errors.js";
@@ -123,6 +124,7 @@ client.once(Events.ClientReady, async (c) => {
   startWatchCommentary(getChannel);
   startDevTasks(getChannel);
   startTaskWatch(getChannel);
+  startAppServer(); // Shiro Home's API; stays off unless SHIRO_APP_TOKEN is set (app/server.ts)
   startMinecraft(getChannel);
   startVoiceInput({
     ownerUserId: OWNER_USER_ID,
