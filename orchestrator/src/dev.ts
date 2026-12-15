@@ -1,6 +1,7 @@
 import { broadcast, hasAvatarClient, setDevListener, setDeployListener } from "./avatar/bridge.js";
 import { finishDeploy, finishDevTask, getDevTask, getRunningDevTask } from "./memory/devtasks.js";
 import { getSetting } from "./memory/settings.js";
+import { trackTask, untrackTask } from "./taskwatch.js";
 
 // Shiro asking for changes to herself. She writes the request in plain words;
 // the owner approves it; Claude Code on the owner's PC does the work in an
@@ -20,6 +21,7 @@ export function sendDevTask(id: number, task: string): void {
     throw new Error("아바타가 꺼져 있어서 작업을 보낼 수 없어. 아바타를 켜고 다시 승인해줘.");
   }
   broadcast({ type: "dev_task", id, task });
+  trackTask("dev", id, task); // taskwatch.ts tells the owner while it runs
   console.log(`[dev] sent task #${id} to the PC`);
 }
 
@@ -29,12 +31,14 @@ export function sendDeploy(id: number, branch: string): void {
     throw new Error("PC 쪽이 꺼져 있어서 배포를 시킬 수 없어. 개발 워커를 켜고 다시 말해줘.");
   }
   broadcast({ type: "deploy", id, branch });
+  trackTask("deploy", id, branch);
   console.log(`[dev] sent deploy of ${branch} (task #${id}) to the PC`);
 }
 
 export function startDevTasks(getChannel: GetChannel): void {
   setDevListener((result) => {
     const running = getRunningDevTask();
+    untrackTask("dev", result.id);
     finishDevTask(result.id, result);
     console.log(
       `[dev] task #${result.id} ${result.ok ? "done" : "failed"}` +
@@ -49,6 +53,7 @@ export function startDevTasks(getChannel: GetChannel): void {
 
   setDeployListener((result) => {
     const task = getDevTask(result.id);
+    untrackTask("deploy", result.id);
     finishDeploy(result.id, result.ok, result.summary);
     console.log(`[dev] deploy of task #${result.id} ${result.ok ? "succeeded" : "failed"}`);
 

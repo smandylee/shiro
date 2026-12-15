@@ -8,6 +8,7 @@ import { checkProactive } from "./proactive.js";
 import { startWatchCommentary } from "./watch.js";
 import { startVoiceInput } from "./voice.js";
 import { startDevTasks } from "./dev.js";
+import { startTaskWatch } from "./taskwatch.js";
 import { startMinecraft } from "./minecraft/agent.js";
 import { setGoogleAuthAlert } from "./google/client.js";
 import { describeError } from "./google/errors.js";
@@ -121,6 +122,7 @@ client.once(Events.ClientReady, async (c) => {
   void warmMemory();
   startWatchCommentary(getChannel);
   startDevTasks(getChannel);
+  startTaskWatch(getChannel);
   startMinecraft(getChannel);
   startVoiceInput({
     ownerUserId: OWNER_USER_ID,

@@ -29,6 +29,7 @@ import { recordUsage } from "./memory/usage.js";
 import { sayAndSpeak } from "./avatar/speak.js";
 import { isWatching } from "./watch.js";
 import { maybeWonder } from "./wonder.js";
+import { notifyOn } from "./notify-prefs.js";
 
 // Shiro asking the owner things because she is actually curious.
 //
@@ -93,6 +94,7 @@ export async function maybeChat(now: Date, channelId: string, channel: SendableC
   }
 
   if (isWatching()) return;
+  if (!notifyOn("chatter")) return; // switched off with /알림, until switched on again
   if (Number(getSetting("chatterMutedUntil") ?? 0) > now.getTime()) return;
 
   const last = getLastTurn(channelId);

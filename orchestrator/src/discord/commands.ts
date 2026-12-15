@@ -6,6 +6,9 @@ import {
   type Interaction,
 } from "discord.js";
 import { CHAT_MODELS, chatModelKey, isChatModelKey, setChatModel, type ChatModelKey } from "../llm/model-choice.js";
+import { NOTIFY_KINDS, describeNotify, isNotifyKey, notifyLabel } from "../notify-core.js";
+import { notifyOn, setNotify } from "../notify-prefs.js";
+import { runningTasksText } from "../taskwatch.js";
 
 // Discord slash commands. Only /model for now: the owner switches the model every Gemini
 // call uses (see llm/model-choice.ts) between Gemini 3.8 Flash and Gemini 3 Flash. Registered globally on start-up (set() replaces
@@ -34,6 +37,33 @@ const COMMANDS = [
         .addChoices(...(Object.keys(CHAT_MODELS) as ChatModelKey[]).map((key) => ({ name: LABELS[key], value: key })))
     )
     .toJSON(),
+  // /알림: which of the things she says on her own are on. With nothing filled in it shows the list
+  // (and the long jobs running); with a kind alone it flips that kind; with a state it sets it.
+  new SlashCommandBuilder()
+    .setName("notify")
+    .setNameLocalizations({ ko: "알림" })
+    .setDescription("Choose which things Shiro says on her own (owner only)")
+    .setDescriptionLocalizations({ ko: "시로가 먼저 하는 말 켜고 끄기 (주인님 전용)" })
+    .setContexts(InteractionContextType.BotDM, InteractionContextType.Guild)
+    .addStringOption((option) =>
+      option
+        .setName("kind")
+        .setNameLocalizations({ ko: "종류" })
+        .setDescription("Which kind; leave empty to see them all")
+        .setDescriptionLocalizations({ ko: "어떤 알림인지 (비우면 전체 보기)" })
+        .setRequired(false)
+        .addChoices(...NOTIFY_KINDS.map((k) => ({ name: k.label, value: k.key })))
+    )
+    .addStringOption((option) =>
+      option
+        .setName("state")
+        .setNameLocalizations({ ko: "상태" })
+        .setDescription("On or off; leave empty to flip it")
+        .setDescriptionLocalizations({ ko: "켜기 / 끄기 (비우면 반대로)" })
+        .setRequired(false)
+        .addChoices({ name: "켜기", value: "on" }, { name: "끄기", value: "off" })
+    )
+    .toJSON(),
 ];
 
 export async function registerSlashCommands(client: Client<true>): Promise<void> {
@@ -47,10 +77,29 @@ export async function registerSlashCommands(client: Client<true>): Promise<void>
 }
 
 export async function handleInteraction(interaction: Interaction, ownerUserId: string): Promise<void> {
-  if (!interaction.isChatInputCommand() || interaction.commandName !== "model") return;
+  if (!interaction.isChatInputCommand()) return;
+  if (interaction.commandName !== "model" && interaction.commandName !== "notify") return;
 
   if (interaction.user.id !== ownerUserId) {
     await interaction.reply({ content: "이건 주인님만 쓸 수 있어.", flags: MessageFlags.Ephemeral });
+    return;
+  }
+
+  if (interaction.commandName === "notify") {
+    const kind = interaction.options.getString("kind");
+    const state = interaction.options.getString("state");
+    let head = "";
+    if (isNotifyKey(kind)) {
+      const on = state === "on" ? true : state === "off" ? false : !notifyOn(kind);
+      setNotify(kind, on);
+      console.log(`[commands] notify ${kind} -> ${on ? "on" : "off"}`);
+      head = `${notifyLabel(kind)}을(를) ${on ? "켰어" : "껐어"}.\n\n`;
+    }
+    const running = runningTasksText();
+    await interaction.reply({
+      content: `${head}${describeNotify(notifyOn)}${running ? `\n\n지금 하는 작업:\n${running}` : ""}`,
+      flags: MessageFlags.Ephemeral,
+    });
     return;
   }
 

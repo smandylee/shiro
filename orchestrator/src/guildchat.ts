@@ -5,6 +5,7 @@ import { SYSTEM_PROMPT, parseEmotionTag } from "./persona.js";
 import { getSetting, setSetting } from "./memory/settings.js";
 import { recordUsage } from "./memory/usage.js";
 import { runExclusive, runTurn } from "./turn.js";
+import { describeRedacted, screenOutgoing } from "./outbound-guard.js";
 import { nowText } from "./clock.js";
 
 // Being a person in a server, not an assistant in a DM.
@@ -332,9 +333,12 @@ async function evaluate(channel: GuildTextBasedChannel, directed: Message | null
   await sleep(Math.min(3_500, 500 + result.text.length * 35));
 
   const noPings = { parse: [] as never[], repliedUser: false };
+  // A server has people besides the owner in it: look the reply over first (outbound-guard.ts).
+  const screened = screenOutgoing(result.text);
+  if (screened.redacted.length > 0) console.log(`[guard] ${label}: took out ${describeRedacted(screened.redacted)} from a reply`);
   try {
-    if (directed) await directed.reply({ content: result.text, allowedMentions: noPings });
-    else await channel.send({ content: result.text, allowedMentions: noPings });
+    if (directed) await directed.reply({ content: screened.text, allowedMentions: noPings });
+    else await channel.send({ content: screened.text, allowedMentions: noPings });
   } catch (err) {
     console.error(`[guild] ${label}: could not send:`, err instanceof Error ? err.message : err);
     return;

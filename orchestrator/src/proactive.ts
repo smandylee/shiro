@@ -16,6 +16,8 @@ import { maybeReflectOnDay } from "./memory/mood-learn.js";
 import { maybeLearnSelf } from "./memory/self-learn.js";
 import { moodBlock } from "./memory/mood.js";
 import { wokeToday } from "./wake.js";
+import { findConflicts, rankCandidates, type Candidate } from "./attention-core.js";
+import { notifyOn } from "./notify-prefs.js";
 
 // Shiro speaking first: a morning briefing and nudges for overdue to-dos. Both
 // go out as a Discord DM and, when the avatar is up, in her voice. Nothing here
@@ -77,8 +79,7 @@ export async function checkProactive(getChannel: GetChannel): Promise<void> {
     // The briefing already names overdue to-dos, so it comes first and marks
     // them, and the nudge below doesn't repeat them a minute later.
     if (await maybeBrief(now, channelId, channel)) return;
-    await maybeNudge(now, channelId, channel);
-    await maybeCanvasNudge(now, channelId, (await getChannel("topic:canvas")) ?? channel);
+    await maybeAttention(now, channelId, channel, getChannel);
     // Last, so a nudge sent this tick counts as recent talk and she holds off.
     await maybeChat(now, channelId, channel);
     // Reads the day's conversation once, in the small hours; sends nothing.
@@ -96,6 +97,7 @@ export async function checkProactive(getChannel: GetChannel): Promise<void> {
 async function maybeBrief(now: Date, channelId: string, channel: SendableChannel): Promise<boolean> {
   const today = localDate(now);
   if (getSetting("lastBriefingDate") === today) return false;
+  if (!notifyOn("briefing")) return false; // switched off with /알림
   if (BRIEFING_MODE === "wake") {
     if (!wokeToday(now.getTime())) return false;
   } else {
@@ -103,7 +105,7 @@ async function maybeBrief(now: Date, channelId: string, channel: SendableChannel
     if (hour < BRIEFING_HOUR || hour >= BRIEFING_LATEST_HOUR) return false;
   }
 
-  const facts = await gatherBriefing(now);
+  const { text: facts, raisedKeys } = await gatherBriefing(now);
   const raw = await compose(
     `[자동 브리핑] 지금은 ${now.toLocaleDateString("ko-KR", { timeZone: TZ, month: "long", day: "numeric", weekday: "long" })} ${clock(now)}야. ` +
       (BRIEFING_MODE === "wake"
@@ -112,7 +114,7 @@ async function maybeBrief(now: Date, channelId: string, channel: SendableChannel
         : `주인님의 하루가 시작되는 시간이라, 시로가 먼저 아침 인사 겸 오늘 브리핑을 해줘.\n`) +
       `- 아래 데이터에 있는 것만 말하고, 없는 건 지어내지 않는다.\n` +
       `- 3~5줄로 짧게. 일정은 시각과 함께 말한다.\n` +
-      `- 기한이 지난 할 일이 있으면 가볍게 먼저 짚는다.\n` +
+      `- "먼저 챙길 것"이 있으면 그것부터 가볍게 짚는다. 겹치는 일정이 있으면 어느 쪽을 옮길지 한마디 묻는다.\n` +
       `- 메일은 개수만 말한다 (제목이나 보낸 사람은 말하지 않는다).\n` +
       `- 확인에 실패했다고 적힌 항목은 "확인 못 했어"라고 솔직히 말한다.`,
     facts
@@ -121,17 +123,21 @@ async function maybeBrief(now: Date, channelId: string, channel: SendableChannel
 
   await deliver(channelId, channel, raw);
   setSetting("lastBriefingDate", today);
-  // Anything the briefing just named as overdue or coming up within the hour
-  // counts as already raised today, so the next tick doesn't say it again.
-  for (const t of todosDueBy(NUDGE_WINDOW_MS)) markNudged(t.id, today, now);
-  await markCanvasRaised(now);
+  // Whatever the briefing put under "먼저 챙길 것" (overdue or coming up soon, deadlines inside a day,
+  // overlapping events) counts as already raised, so the next tick doesn't say it again.
+  for (const key of raisedKeys) markNotifiedStmt.run(key, now.getTime());
   console.log("[proactive] morning briefing sent");
   return true;
 }
 
-async function gatherBriefing(now: Date): Promise<string> {
+async function gatherBriefing(now: Date): Promise<{ text: string; raisedKeys: string[] }> {
   const today = localDate(now);
   const lines: string[] = [];
+
+  // What needs her attention first, from the same list the nudges use: one ranked list, so the
+  // briefing leads with it instead of burying it among the day's plain facts.
+  const urgent = rankCandidates(await gatherAttention(now, true));
+  if (urgent.length > 0) lines.push(`먼저 챙길 것 (급한 순):\n${urgent.map((i) => i.text).join("\n")}`);
 
   try {
     const events = (await listUpcomingEventsRaw(50)).filter((e) => localDate(new Date(e.startIso)) === today);
@@ -183,32 +189,101 @@ async function gatherBriefing(now: Date): Promise<string> {
           .join("\n")
   );
 
-  return lines.join("\n\n");
+  return { text: lines.join("\n\n"), raisedKeys: urgent.flatMap((i) => i.keys) };
 }
 
-/* ---------- overdue to-do nudges ---------- */
+/* ---------- what needs attention: one list ---------- */
 
-async function maybeNudge(now: Date, channelId: string, channel: SendableChannel): Promise<void> {
+// To-dos, Canvas deadlines and calendar clashes used to each have their own check and their own
+// message, so two of them could land a minute apart and none knew about the others. They are now
+// gathered into one list of candidates (attention-core.ts), ranked, and said together. Which kinds
+// are on is the owner's choice (/알림); the rules for "worth a message now" are below, in code.
+
+/**
+ * What is worth saying now. `includeSaid` also returns what was already raised (the briefing lists
+ * everything that matters, even what a nudge said earlier).
+ */
+async function gatherAttention(now: Date, includeSaid = false): Promise<Candidate[]> {
+  const today = localDate(now);
+  const out: Candidate[] = [];
+  const fresh = (key: string) => includeSaid || !isNotifiedStmt.get(key);
+
+  if (notifyOn("todo")) {
+    for (const t of todosDueBy(NUDGE_WINDOW_MS)) {
+      const key = nudgeKey(t.id, today);
+      if (fresh(key)) out.push({ source: "todo", level: "now", keys: [key], text: describe([t]), whenMs: t.due_at ?? now.getTime() });
+    }
+  }
+
+  if (notifyOn("deadline") && canvasEnabled()) {
+    try {
+      for (const item of await listUpcomingCanvas(2)) {
+        const stage = canvasStage(item, now);
+        if (stage && fresh(stage.key)) out.push({ source: "canvas", level: "now", keys: stage.keys, text: describeItem(item), whenMs: item.dueMs });
+      }
+    } catch (err) {
+      console.error("[proactive] canvas unavailable:", err);
+    }
+  }
+
+  if (notifyOn("event")) {
+    try {
+      const events = await listUpcomingEventsRaw(50);
+      for (const c of findConflicts(events, now.getTime())) {
+        if (!fresh(c.key)) continue;
+        const span = (e: { startIso: string; endIso: string }) => `${clock(new Date(e.startIso))}~${clock(new Date(e.endIso))}`;
+        out.push({
+          source: "event",
+          level: "now",
+          keys: [c.key],
+          text: `- 일정이 겹쳐: "${c.a.summary}"(${span(c.a)})와 "${c.b.summary}"(${span(c.b)})`,
+          whenMs: new Date(c.b.startIso).getTime(),
+        });
+      }
+    } catch (err) {
+      console.error("[proactive] calendar unavailable:", describeError(err));
+    }
+  }
+  return out;
+}
+
+async function maybeAttention(now: Date, channelId: string, channel: SendableChannel, getChannel: GetChannel): Promise<void> {
   if (isQuiet(localHour(now))) return;
 
-  const today = localDate(now);
-  const due = todosDueBy(NUDGE_WINDOW_MS).filter((t) => !isNotifiedStmt.get(nudgeKey(t.id, today)));
-  if (due.length === 0) return;
+  const urgent = rankCandidates(await gatherAttention(now)).filter((i) => i.level === "now");
+  if (urgent.length === 0) return;
 
-  const raw = await compose(
-    `[자동 알림] 지금은 ${clock(now)}야. 아래 할 일이 기한이 지났거나 곧이야. 시로가 먼저 주인님께 가볍게 짚어줘.\n` +
-      `- 1~2줄로 짧게, 잔소리처럼 들리지 않게 챙겨주는 말투로.\n` +
-      `- 데이터에 있는 할 일만 말한다.`,
-    describe(due)
-  );
-  if (!raw) return;
+  // Canvas deadlines go to the channel the owner set aside for them, when there is one; everything
+  // else, and the deadlines too when there is no such channel, is one message to the usual place.
+  const canvasHome = urgent.some((i) => i.source === "canvas") ? await getChannel("topic:canvas") : null;
+  const groups = canvasHome
+    ? [
+        { to: canvasHome, items: urgent.filter((i) => i.source === "canvas") },
+        { to: channel, items: urgent.filter((i) => i.source !== "canvas") },
+      ]
+    : [{ to: channel, items: urgent }];
 
-  await deliver(channelId, channel, raw);
-  for (const t of due) markNudged(t.id, today, now);
-  console.log(`[proactive] nudged ${due.length} to-do(s)`);
+  for (const { to, items } of groups) {
+    if (items.length === 0) continue;
+    const hasDeadline = items.some((i) => i.source === "canvas");
+    const hasClash = items.some((i) => i.source === "event");
+    const raw = await compose(
+      `[자동 알림] 지금은 ${clock(now)}야. 아래는 주인님이 지금 챙기면 좋을 것들이야. 시로가 먼저 한 번에 가볍게 짚어줘.\n` +
+        `- 1~3줄로 짧게, 잔소리처럼 들리지 않게 챙겨주는 말투로. 급한 것부터.\n` +
+        (hasDeadline ? `- 마감까지 남은 시간을 함께 말하고, 마지막에 "이미 냈으면 냈어라고 말해줘" 같은 말을 한 줄 자연스럽게 덧붙인다.\n` : "") +
+        (hasClash ? `- 일정이 겹치면 어느 쪽을 옮길지 한마디 묻는다.\n` : "") +
+        `- 데이터에 있는 것만 말한다.`,
+      items.map((i) => i.text).join("\n")
+    );
+    if (!raw) continue;
+
+    await deliver(channelId, to, raw);
+    for (const i of items) for (const key of i.keys) markNotifiedStmt.run(key, now.getTime());
+    console.log(`[proactive] attention: ${items.map((i) => i.source).join(",")}`);
+  }
 }
 
-/* ---------- Canvas deadline nudges ---------- */
+/* ---------- Canvas deadline stages ---------- */
 
 // Raised once as a deadline comes within a day, and once more within three
 // hours. Tightest window first, so the first match is the one that applies.
@@ -232,53 +307,7 @@ function canvasStage(item: CanvasItem, now: Date): { key: string; keys: string[]
   };
 }
 
-async function maybeCanvasNudge(now: Date, channelId: string, channel: SendableChannel): Promise<void> {
-  if (!canvasEnabled() || isQuiet(localHour(now))) return;
-
-  let upcoming: CanvasItem[];
-  try {
-    upcoming = await listUpcomingCanvas(2);
-  } catch (err) {
-    console.error("[proactive] canvas unavailable:", err);
-    return;
-  }
-
-  const due = upcoming
-    .map((item) => ({ item, stage: canvasStage(item, now) }))
-    .filter((d): d is { item: CanvasItem; stage: NonNullable<ReturnType<typeof canvasStage>> } =>
-      d.stage !== null && !isNotifiedStmt.get(d.stage.key)
-    );
-  if (due.length === 0) return;
-
-  const raw = await compose(
-    `[자동 알림] 지금은 ${clock(now)}야. 아래 과제 마감이 다가오고 있어. 시로가 먼저 주인님께 알려줘.\n` +
-      `- 1~2줄로 짧게, 마감까지 남은 시간을 함께 말한다.\n` +
-      `- 마지막에 "이미 냈으면 냈어라고 말해줘" 같은 말을 한 줄 자연스럽게 덧붙인다.\n` +
-      `- 데이터에 있는 과제만 말한다.`,
-    due.map((d) => describeItem(d.item)).join("\n")
-  );
-  if (!raw) return;
-
-  await deliver(channelId, channel, raw);
-  for (const d of due) for (const key of d.stage.keys) markNotifiedStmt.run(key, now.getTime());
-  console.log(`[proactive] canvas nudge for ${due.length} deadline(s)`);
-}
-
-/** The briefing already listed what's due this week, so nothing due within a day is announced again right after it. */
-async function markCanvasRaised(now: Date): Promise<void> {
-  if (!canvasEnabled()) return;
-  try {
-    for (const item of await listUpcomingCanvas(2)) {
-      const stage = canvasStage(item, now);
-      if (stage) for (const key of stage.keys) markNotifiedStmt.run(key, now.getTime());
-    }
-  } catch {
-    /* the briefing already reported a failure if there was one */
-  }
-}
-
 const nudgeKey = (id: number, day: string) => `todo:${id}:${day}`;
-const markNudged = (id: number, day: string, now: Date) => markNotifiedStmt.run(nudgeKey(id, day), now.getTime());
 
 function describe(todos: Todo[]): string {
   const shown = todos.slice(0, MAX_LISTED).map((t) => {

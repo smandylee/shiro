@@ -4,6 +4,7 @@ import { listUpcomingEventsRaw } from "./google/calendar.js";
 import { describeError } from "./google/errors.js";
 import { parseEmotionTag } from "./persona.js";
 import { sayAndSpeak } from "./avatar/speak.js";
+import { notifyOn } from "./notify-prefs.js";
 
 const REMINDER_WINDOW_MS = 60 * 60 * 1000; // 1 hour ahead
 
@@ -22,6 +23,7 @@ export async function checkReminders(
 ): Promise<void> {
   const channelId = getSetting("ownerChannelId");
   if (!channelId) return;
+  if (!notifyOn("event")) return; // the owner turned event reminders off (/알림)
 
   let events;
   try {

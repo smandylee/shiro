@@ -1,4 +1,5 @@
 import { chat, EmptyReplyError, type MediaPart } from "./llm/gemini.js";
+import { describeRedacted, screenOutgoing } from "./outbound-guard.js";
 import { parseEmotionTag } from "./persona.js";
 import { looksLikeRefusal } from "./refusal.js";
 import { stripMarks, showNarrationSmall } from "./tts/marks.js";
@@ -220,7 +221,14 @@ export async function runTurn(input: TurnInput): Promise<void> {
   // The reply is shown and voiced as the model writes it: her expression the
   // moment the emotion tag is complete, then each line as a bubble and in her
   // voice as soon as it is finished, instead of after the whole answer.
-  const reply = new StreamedReply((line) => sendAsChatBubbles(channel, line, input.narration === true), input.narration === true);
+  // A person who is not the owner is sent the reply only after it has been looked over (outbound-guard.ts).
+  const outgoing = (line: string) => {
+    if (input.isOwner) return line;
+    const screened = screenOutgoing(line);
+    if (screened.redacted.length > 0) console.log(`[guard] took out ${describeRedacted(screened.redacted)} from a reply to ${input.authorId}`);
+    return screened.text;
+  };
+  const reply = new StreamedReply((line) => sendAsChatBubbles(channel, outgoing(line), input.narration === true), input.narration === true);
   // Nothing she says to spoken words is shown until a person is confirmed to have spoken.
   if (voice) reply.hold(voice.speech);
 

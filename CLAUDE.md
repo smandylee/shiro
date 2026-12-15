@@ -43,6 +43,10 @@ orchestrator/   TS, ESM, tsx로 실행. VM(홍콩 Lightsail)에서 systemd로 24
   src/wake.ts         주인님의 하루가 시작된 순간 감지 (기기 연결·첫 메시지, 4시간+ 부재 뒤. 주인님은 항상 자리비움이라 상태 글자는 안 본다). 규칙은 wake-core.ts
   src/open-items.ts   열린 할 일·Canvas 마감을 주인님 대화에 붙인다 (있을 때만) → "냈어" 한마디로 닫힌다
   src/clock.ts        지금 날짜·시각 문구, 대화 기록의 날짜 경계 표시 (모든 대화 끝에 "(지금: …)"을 붙인다)
+  src/attention-core.ts  알릴 것의 후보 목록·순서·겹치는 일정 찾기 (`proactive.ts`의 `maybeAttention`이 쓴다. "알릴 만한가"는 코드 규칙, 모델에게 묻지 않는다)
+  src/notify-core.ts, notify-prefs.ts  `/알림`: 시로가 먼저 하는 말을 종류별로 켜고 끈다 (`notify:<종류>`, 없으면 켜짐). 새 종류의 알림을 만들면 여기 종류에 넣고 `notifyOn`을 건다
+  src/taskwatch.ts    오래 걸리는 작업(개발 요청·배포)을 추적해 진행·끊김을 알린다 (규칙은 taskwatch-core.ts)
+  src/outbound-guard.ts  주인님이 아닌 사람에게 가는 글에서 카드번호·주민번호·키 모양을 가린다 (그물일 뿐, 뜻은 못 본다)
   src/voice.ts        음성 받아쓰기 (Gemini)
   src/memory/         SQLite(단기·설정·연락처·할일·사용량·프로필·기분·궁금증) + 장기기억(벡터도 SQLite, `SHIRO_MEMORY_STORE`; Pinecone은 선택·미러)
     mood.ts           기분과 "남은 마음" (계산·문구는 mood-core.ts, 새벽 회고는 mood-learn.ts)

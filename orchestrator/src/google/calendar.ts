@@ -56,7 +56,7 @@ export async function listUpcomingEvents(maxResults = 30): Promise<string> {
   ].join("\n");
 }
 
-export type RawEvent = { id: string; summary: string; startIso: string };
+export type RawEvent = { id: string; summary: string; startIso: string; endIso: string };
 
 export async function listUpcomingEventsRaw(maxResults = 20): Promise<RawEvent[]> {
   const calendar = google.calendar({ version: "v3", auth: getAuthedClient() });
@@ -76,6 +76,8 @@ export async function listUpcomingEventsRaw(maxResults = 20): Promise<RawEvent[]
       id: e.id!,
       summary: e.summary ?? "(제목 없음)",
       startIso: e.start!.dateTime!,
+      // A timed event always has an end; the start stands in if the API ever leaves it out.
+      endIso: e.end?.dateTime ?? e.start!.dateTime!,
     }));
 }
 
