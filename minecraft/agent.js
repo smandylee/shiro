@@ -11,7 +11,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const WebSocket = require("ws");
-const { GROUPS } = require("./skills.js");
+const { GROUPS } = require("./skills/index.js");
 
 const CONFIG_PATH = path.join(__dirname, "..", "avatar", "config.json");
 const RECONNECT_MIN_MS = 3000;
@@ -98,28 +98,8 @@ function startAgent({ bot, skills, state, log }) {
     if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
   };
 
-  /** One step of a plan, mapped onto a skill she already has. */
-  const run = async (step) => {
-    const what = typeof step.what === "string" ? step.what : "";
-    const count = Number.isFinite(step.count) ? Math.max(1, Math.min(32, Math.round(step.count))) : 1;
-    switch (step.skill) {
-      case "mine":
-        return skills.mine(what, count);
-      case "craft":
-        return skills.craft(what, count);
-      case "equip":
-        return skills.equipBestTool(what);
-      case "goto":
-        return skills.goTo(Number(step.x), Number(step.y), Number(step.z), 2);
-      case "wait": {
-        const seconds = Math.max(1, Math.min(30, Number(step.seconds) || 5));
-        await new Promise((r) => setTimeout(r, seconds * 1000));
-        return { ok: true, detail: `${seconds}초 기다렸어` };
-      }
-      default:
-        return { ok: false, detail: `"${step.skill}" 은 내가 할 줄 모르는 거야` };
-    }
-  };
+  /** One step of a plan, mapped onto a skill she already has (the table is skills/table.js). */
+  const run = (step) => skills.run(step);
 
   const askForPlan = () =>
     new Promise((resolve) => {

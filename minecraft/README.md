@@ -28,7 +28,8 @@ Once the planner is attached, these chat commands go away.
 minecraft/
   bot.js        the mineflayer bot (entry point); try skills through chat
   reflexes.js   reactions that keep her alive: eat, flee, fight back, sleep. No LLM
-  skills.js     what she knows how to do: move, mine, craft, equip tools
+  skills/       what she knows how to do. One file per kind of verb (move, mine, craft)
+                  base.js (shared class) · table.js (the list the planner picks from) · index.js (puts them together)
   agent.js      the planner client: sends the situation to the server, runs the skills it returns
   jdk/          Java 25 (not committed)
   server/       the Paper server and its world (not committed)
@@ -44,7 +45,7 @@ A plugin that installs is not a plugin that works. What was found by connecting 
 
 | Problem | What was done |
 |---|---|
-| `mineflayer-collectblock` times out even on a block two squares away, and returns success without the item reaching the inventory | **Not used.** `digOne()` in `skills.js` does move → tool → `bot.dig` → pick up the drop itself. Each of those three works fine. |
+| `mineflayer-collectblock` times out even on a block two squares away, and returns success without the item reaching the inventory | **Not used.** `digOne()` in `skills/mine.js` does move → tool → `bot.dig` → pick up the drop itself. Each of those three works fine. |
 | In the 2×2 inventory grid, recipes that **only partly fill it** break. Asking for sticks (two planks, one above the other) places a single plank, and the server turns it into a **button** | `fitsInventoryGrid()` filters: only recipes that fill the 2×2 completely, or have no shape, are made there; everything else uses a crafting table. |
 | `mineflayer-pvp` listens for an old event name (`physicTick`) and prints a warning | Harmless. Ignore it. |
 | `mineflayer-pvp` pulls in a **copy of mineflayer 2.41.0** through `mineflayer-utils` | No problem now, but if pvp acts strangely, suspect this first. |

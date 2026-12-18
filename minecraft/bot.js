@@ -18,9 +18,9 @@ const mineflayer = require("mineflayer");
 const { pathfinder } = require("mineflayer-pathfinder");
 const { loader: autoEat } = require("mineflayer-auto-eat");
 // No mineflayer-collectblock: on 26.1 it times out on blocks two steps away and
-// reports success without picking anything up. skills.js does those steps itself.
+// reports success without picking anything up. skills/mine.js does those steps itself.
 const { installReflexes } = require("./reflexes.js");
-const { Skills } = require("./skills.js");
+const { Skills } = require("./skills/index.js");
 const { startAgent } = require("./agent.js");
 
 const HOST = process.env.MC_HOST || "127.0.0.1";
