@@ -124,15 +124,17 @@ function startAgent({ bot, skills, state, log }) {
         continue;
       }
 
-      // A new life (first spawn, or back after dying) starts with wood, decided here
-      // rather than by the planner. If there are no trees to be had, the planner gets
-      // her back and the opening waits a few minutes before trying again.
-      if (Date.now() >= openingRetryAt && skills.needsOpening()) {
-        log("[시작] 가진 게 없어서 나무부터 모은다");
-        const opened = await skills.opening();
-        remember(`시작: 나무 모으기 → ${opened.ok ? "" : "실패: "}${opened.detail}`);
-        log(`[시작] ${opened.detail}`);
-        if (!opened.ok) openingRetryAt = Date.now() + OPENING_RETRY_MS;
+      // A new life (first spawn, or back after dying) follows a fixed start decided in
+      // code, not by the planner: wood, a wooden pickaxe, stone, then stone tools and a
+      // furnace (skills/startorder.js). If a step cannot be done (no trees, no stone in
+      // reach) the planner gets her back and the sequence waits a few minutes. A reflex
+      // taking over is not a failure and does not wait.
+      if (Date.now() >= openingRetryAt && skills.needsStartOrder()) {
+        log("[시작] 시작 순서: 나무 → 곡괭이 → 돌 → 돌 도구와 화로");
+        const started = await skills.startOrder();
+        remember(`시작 순서 → ${started.ok ? "" : "실패: "}${started.detail}`);
+        log(`[시작] ${started.detail}`);
+        if (!started.ok && !started.interrupted) openingRetryAt = Date.now() + OPENING_RETRY_MS;
         continue;
       }
 

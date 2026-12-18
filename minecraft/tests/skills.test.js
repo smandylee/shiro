@@ -91,9 +91,9 @@ console.log("2 the table: five rows, each described, catalog hands out names and
 
   // 5 wait is the one that does not touch the bot
   const t0 = Date.now();
-  const w = await bare().run({ skill: "wait", seconds: 1 });
-  assert.equal(w.ok, true);
-  assert.match(w.detail, /1초/);
+  const waited = await bare().run({ skill: "wait", seconds: 1 });
+  assert.equal(waited.ok, true);
+  assert.match(waited.detail, /1초/);
   assert.ok(Date.now() - t0 >= 900);
   console.log("5 wait waits");
 
@@ -187,6 +187,125 @@ console.log("2 the table: five rows, each described, catalog hands out names and
   assert.equal(r.ok, false);
   assert.match(r.detail, /도망 중이라 못 해/, "a reflex outranks the opening");
   console.log("9 opening: starts from an empty bag, asks for what is missing, gives up on trees it cannot reach");
+
+  // 10 the start sequence, against a small stand-in for the game's recipes
+  const RECIPES = {
+    oak_planks: { needs: { oak_log: 1 }, gives: 4 },
+    stick: { needs: { oak_planks: 2 }, gives: 4 },
+    wooden_pickaxe: { needs: { oak_planks: 3, stick: 2 }, table: true },
+    stone_pickaxe: { needs: { cobblestone: 3, stick: 2 }, table: true },
+    stone_axe: { needs: { cobblestone: 3, stick: 2 }, table: true },
+    furnace: { needs: { cobblestone: 8 }, table: true },
+  };
+  const world = (start = {}, options = {}) => {
+    const opts = { trees: true, stone: true, ...options };
+    const inv = { ...start };
+    const log = [];
+    let table = false;
+    const add = (name, n) => {
+      inv[name] = (inv[name] ?? 0) + n;
+      if (inv[name] <= 0) delete inv[name];
+    };
+    const s = bare({
+      mcData: { blocksByName: { crafting_table: { id: 3 }, stone: { id: 2 } }, itemsByName: {} },
+      bot: {
+        inventory: { items: () => Object.entries(inv).map(([name, count]) => ({ name, count })) },
+        findBlock: () => (table ? { position: {} } : null),
+      },
+      mine: async (what, count) => {
+        log.push(`mine ${what} ${count}`);
+        if (what === "wood" && opts.trees) add("oak_log", count);
+        if (what === "plain_stone" && opts.stone) add("cobblestone", count);
+        if (what === "plain_stone" && opts.reflexDuringStone) s.state.reflex = "도망";
+        return { ok: true, detail: "stub" };
+      },
+      craft: async (name) => {
+        const key = name === "planks" ? "oak_planks" : name;
+        const recipe = RECIPES[key];
+        log.push(`craft ${key}`);
+        if (!recipe) return { ok: false, detail: `${name} 은 몰라` };
+        if (recipe.table && !table) return { ok: false, detail: "작업대가 없어" };
+        for (const [item, n] of Object.entries(recipe.needs)) {
+          if ((inv[item] ?? 0) < n) return { ok: false, detail: `${item} 이 모자라` };
+        }
+        for (const [item, n] of Object.entries(recipe.needs)) add(item, -n);
+        add(key, recipe.gives ?? 1);
+        return { ok: true, detail: "" };
+      },
+      craftingTable: async () => {
+        if (table) return { position: {} };
+        if ((inv.oak_planks ?? 0) < 4) return null;
+        add("oak_planks", -4);
+        table = true;
+        log.push("table");
+        return { position: {} };
+      },
+    });
+    return { s, inv, log, opts };
+  };
+
+  // the whole run from an empty bag
+  let w = world();
+  assert.equal(w.s.needsStartOrder(), true);
+  r = await w.s.startOrder();
+  assert.equal(r.ok, true, r.detail);
+  for (const tool of ["wooden_pickaxe", "stone_pickaxe", "stone_axe", "furnace"]) assert.equal(w.inv[tool], 1, tool);
+  assert.equal(w.inv.cobblestone, undefined, "all 14 stone used up: 3 + 3 + 8");
+  assert.equal(w.inv.oak_log, 7, "three logs were enough for table, sticks and pickaxe; the rest is left");
+  assert.deepEqual(w.log.filter((l) => l.startsWith("mine")), ["mine wood 10", "mine plain_stone 14"]);
+  assert.equal(w.log.filter((l) => l === "table").length, 1, "one table, not one per tool");
+  assert.ok(w.log.indexOf("table") < w.log.indexOf("craft stick") && w.log.indexOf("craft stick") < w.log.indexOf("craft wooden_pickaxe"));
+  assert.ok(w.log.indexOf("craft wooden_pickaxe") < w.log.indexOf("mine plain_stone 14"), "the pickaxe comes before the stone");
+  assert.equal(w.s.needsStartOrder(), false, "finished");
+
+  // no stone in reach: stops there, keeps what it made, and the second run does not remake the pickaxe
+  w = world({}, { stone: false });
+  r = await w.s.startOrder();
+  assert.equal(r.ok, false);
+  assert.equal(r.interrupted, false);
+  assert.match(r.detail, /돌 캐기: 돌을 14개 모으려다 0개만 모았어/);
+  assert.equal(w.inv.wooden_pickaxe, 1);
+  assert.equal(w.s.needsStartOrder(), true, "still to be done");
+  w.opts.stone = true;
+  r = await w.s.startOrder();
+  assert.equal(r.ok, true, r.detail);
+  assert.equal(w.log.filter((l) => l === "craft wooden_pickaxe").length, 1, "the pickaxe is made once");
+  assert.equal(w.inv.furnace, 1);
+
+  // no trees: stops at the first step
+  w = world({}, { trees: false });
+  r = await w.s.startOrder();
+  assert.equal(r.ok, false);
+  assert.match(r.detail, /^나무 모으기:/);
+  assert.equal(w.log.some((l) => l.startsWith("craft")), false, "nothing is crafted from nothing");
+
+  // a reflex taking over is an interruption, not a failure
+  w = world();
+  w.s.state.reflex = "도망";
+  r = await w.s.startOrder();
+  assert.equal(r.ok, false);
+  assert.equal(r.interrupted, true);
+  w = world({}, { reflexDuringStone: true, stone: false });
+  r = await w.s.startOrder();
+  assert.equal(r.ok, false);
+  assert.equal(r.interrupted, true, "a reflex that fires while mining stone");
+
+  // when it should and should not start
+  assert.equal(world({ bread: 2 }).s.needsStartOrder(), true, "food alone is an empty start");
+  assert.equal(world({ oak_planks: 3, bread: 1 }).s.needsStartOrder(), false, "a bot restarted with things in the bag does not start over");
+  w = world({ oak_planks: 3 });
+  w.s.life().sequence = "active";
+  assert.equal(w.s.needsStartOrder(), true, "once started it carries on even though the bag is no longer empty");
+
+  // what is already in the bag is not made again
+  w = world({ wooden_pickaxe: 1, stone_pickaxe: 1, oak_log: 5, cobblestone: 8, stick: 2 });
+  w.s.life().sequence = "active";
+  r = await w.s.startOrder();
+  assert.equal(r.ok, true, r.detail);
+  assert.deepEqual(w.log.filter((l) => l.startsWith("mine")), ["mine plain_stone 3"], "only the 3 stone the axe still needs beyond the 8 held (furnace) — 11 total");
+  assert.equal(w.inv.furnace, 1);
+  assert.equal(w.inv.stone_axe, 1);
+  console.log("10 start sequence: right order and counts, resumes without remaking, stops with a reason, reflexes are not failures");
 
   console.log("ok");
 })().catch((err) => {

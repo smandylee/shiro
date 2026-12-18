@@ -210,7 +210,7 @@ function connect() {
         if (!what) return say("뭘 만들지 말해줘. 예: 만들어 wooden_pickaxe");
         return say((await skills.craft(what, Number(n) || 1)).detail);
       }
-      if (verb === "시작") return say((await skills.opening()).detail);
+      if (verb === "시작") return say((await skills.startOrder()).detail);
       if (verb === "들어") {
         const [what] = rest;
         if (!what) return say("뭐에 쓸 도구인지 말해줘. 예: 들어 stone");

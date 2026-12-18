@@ -21,6 +21,9 @@ const GROUPS = {
   wood: ["oak_log", "birch_log", "spruce_log", "jungle_log", "acacia_log", "dark_oak_log", "mangrove_log", "cherry_log", "pale_oak_log"],
   planks: ["oak_planks", "birch_planks", "spruce_planks", "jungle_planks", "acacia_planks", "dark_oak_planks", "mangrove_planks", "cherry_planks", "pale_oak_planks"],
   stone: ["stone", "cobblestone", "deepslate", "cobbled_deepslate", "andesite", "diorite", "granite"],
+  // Only the block that drops cobblestone. "stone" above also takes andesite and granite, which
+  // are no use for tools or a furnace, so the start sequence asks for this one.
+  plain_stone: ["stone"],
   coal: ["coal_ore", "deepslate_coal_ore"],
   iron: ["iron_ore", "deepslate_iron_ore"],
   dirt: ["dirt", "grass_block", "coarse_dirt", "rooted_dirt"],
@@ -40,6 +43,10 @@ class Skills {
     // accident — it is most of this terrain.
     this.movements.allow1by1towers = true;
     bot.pathfinder.setMovements(this.movements);
+    // Dying starts a new life: what she had made this life (startorder.js) is gone with it.
+    bot.on("death", () => {
+      this._life = null;
+    });
   }
 
   /** Reflexes outrank skills; this is how a skill notices and stops. */

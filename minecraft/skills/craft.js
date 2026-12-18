@@ -1,5 +1,11 @@
 // Making things: a crafting table when one is needed, then the recipe.
+const { goals } = require("mineflayer-pathfinder");
 const { GROUPS, SKILL_TIMEOUT_MS } = require("./base.js");
+const { MOVE_TIMEOUT_MS } = require("./move.js");
+
+// Opening a crafting table needs her within a few blocks of it, and one that is
+// merely "somewhere within 16" is usually too far for the server to let her use it.
+const TABLE_USE_RANGE = 4;
 
 /**
  * Whether a recipe is safe to make in the 2x2 grid in her own inventory.
@@ -24,7 +30,18 @@ const methods = {
   async craftingTable() {
     const id = this.mcData.blocksByName.crafting_table?.id;
     const existing = id ? this.bot.findBlock({ matching: [id], maxDistance: 16 }) : null;
-    if (existing) return existing;
+    if (existing) {
+      if (existing.position.distanceTo(this.bot.entity.position) > TABLE_USE_RANGE) {
+        const { x, y, z } = existing.position;
+        try {
+          await this.withTimeout(this.bot.pathfinder.goto(new goals.GoalNear(x, y, z, 3)), MOVE_TIMEOUT_MS, "작업대로 이동");
+        } catch (err) {
+          this.bot.pathfinder.setGoal(null);
+          this.log(`[기술] 작업대까지 못 갔어: ${err.message}`);
+        }
+      }
+      return existing;
+    }
 
     if (this.countItem("crafting_table") === 0) {
       // Crafted here directly, never through craft(). craft() looks for a table
