@@ -210,12 +210,13 @@ function connect() {
         if (!what) return say("뭘 만들지 말해줘. 예: 만들어 wooden_pickaxe");
         return say((await skills.craft(what, Number(n) || 1)).detail);
       }
+      if (verb === "시작") return say((await skills.opening()).detail);
       if (verb === "들어") {
         const [what] = rest;
         if (!what) return say("뭐에 쓸 도구인지 말해줘. 예: 들어 stone");
         return say((await skills.equipBestTool(what)).detail);
       }
-      say(`${username} 안녕! 할 줄 아는 건 상태 / 가방 / 와 / 캐 / 만들어 / 들어 야.`);
+      say(`${username} 안녕! 할 줄 아는 건 상태 / 가방 / 와 / 캐 / 만들어 / 들어 / 시작 이야.`);
     } catch (err) {
       log(`채팅 처리 중 오류: ${err.stack || err.message}`);
       say(`하다가 뭔가 잘못됐어: ${err.message}`);

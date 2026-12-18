@@ -26,6 +26,8 @@ const AFTER_FAILED_PLAN_MS = 20_000;
 // If the server never answers, carry on rather than freezing forever.
 const PLAN_TIMEOUT_MS = 60_000;
 const MAX_RESULTS = 6;
+// After an opening that came back short, how long before it tries the trees again.
+const OPENING_RETRY_MS = 5 * 60_000;
 // What she looks around for, to tell the planner what is actually available.
 const LOOK_FOR = ["wood", "stone", "coal", "iron"];
 
@@ -58,6 +60,7 @@ function startAgent({ bot, skills, state, log }) {
   let stopped = false;
   let waiting = null; // resolve of the in-flight plan request
   let goal = "";
+  let openingRetryAt = 0;
   const results = [];
 
   const remember = (line) => {
@@ -118,6 +121,18 @@ function startAgent({ bot, skills, state, log }) {
       // Nothing to decide while she is busy staying alive.
       if (state.reflex || !socket || socket.readyState !== WebSocket.OPEN) {
         await new Promise((r) => setTimeout(r, 2000));
+        continue;
+      }
+
+      // A new life (first spawn, or back after dying) starts with wood, decided here
+      // rather than by the planner. If there are no trees to be had, the planner gets
+      // her back and the opening waits a few minutes before trying again.
+      if (Date.now() >= openingRetryAt && skills.needsOpening()) {
+        log("[시작] 가진 게 없어서 나무부터 모은다");
+        const opened = await skills.opening();
+        remember(`시작: 나무 모으기 → ${opened.ok ? "" : "실패: "}${opened.detail}`);
+        log(`[시작] ${opened.detail}`);
+        if (!opened.ok) openingRetryAt = Date.now() + OPENING_RETRY_MS;
         continue;
       }
 

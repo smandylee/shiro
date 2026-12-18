@@ -129,6 +129,65 @@ console.log("2 the table: five rows, each described, catalog hands out names and
   assert.equal(fitsInventoryGrid({ inShape: [[1], [1], [1]] }), false, "taller than 2");
   console.log("8 fitsInventoryGrid keeps its rule");
 
+  // 9 the opening: wood first, in a new life
+  const bagOf = (...names) => ({ inventory: { items: () => names.map((name) => ({ name, count: 1 })) } });
+  assert.equal(bare({ bot: bagOf() }).needsOpening(), true, "an empty bag is a new life");
+  assert.equal(bare({ bot: bagOf("bread", "cooked_beef") }).needsOpening(), true, "food alone is still starting from nothing");
+  for (const starter of ["oak_log", "birch_planks", "stick", "crafting_table", "wooden_pickaxe", "stone_pickaxe"]) {
+    assert.equal(bare({ bot: bagOf(starter) }).needsOpening(), false, starter);
+  }
+  assert.equal(bare({ bot: bagOf("oak_sapling") }).needsOpening(), true, "a sapling is not wood");
+
+  // a bag that mine() fills: `gives` is how many logs each call manages to bring back
+  const opened = (gives, over = {}) => {
+    const bag = { oak_log: 0 };
+    const calls = [];
+    const s = bare({
+      bot: { inventory: { items: () => (bag.oak_log ? [{ name: "oak_log", count: bag.oak_log }] : []) } },
+      mine: async (what, count) => {
+        calls.push([what, count]);
+        bag.oak_log += Math.min(gives.shift() ?? 0, count);
+        return { ok: bag.oak_log > 0, detail: "stub" };
+      },
+      ...over,
+    });
+    return { s, calls, bag };
+  };
+
+  let t = opened([10]);
+  let r = await t.s.opening();
+  assert.equal(r.ok, true);
+  assert.match(r.detail, /10개/);
+  assert.deepEqual(t.calls, [["wood", 10]], "one call is enough when it brings all ten");
+
+  t = opened([4, 3, 3]);
+  r = await t.s.opening();
+  assert.equal(r.ok, true);
+  assert.deepEqual(t.calls, [["wood", 10], ["wood", 6], ["wood", 3]], "each round asks for only what is still missing");
+
+  t = opened([4, 0, 0, 5]);
+  r = await t.s.opening();
+  assert.equal(r.ok, false, "two rounds that add nothing end it");
+  assert.match(r.detail, /4개만 모았어/);
+  assert.equal(t.calls.length, 3);
+
+  t = opened([0, 0, 0]);
+  r = await t.s.opening();
+  assert.equal(r.ok, false);
+  assert.match(r.detail, /0개만 모았어/);
+  assert.equal(t.calls.length, 2, "no trees at all: gives up after two tries rather than four");
+
+  t = opened([1, 1, 1, 1, 1, 1]);
+  r = await t.s.opening();
+  assert.equal(t.calls.length, 4, "never more than four rounds");
+  assert.equal(r.ok, false);
+
+  const hunted = bare({ bot: bagOf(), state: { reflex: "도망" } });
+  r = await hunted.opening();
+  assert.equal(r.ok, false);
+  assert.match(r.detail, /도망 중이라 못 해/, "a reflex outranks the opening");
+  console.log("9 opening: starts from an empty bag, asks for what is missing, gives up on trees it cannot reach");
+
   console.log("ok");
 })().catch((err) => {
   console.error(err);
