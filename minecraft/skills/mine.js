@@ -12,6 +12,8 @@ const DIG_TIMEOUT_MS = 20_000;
 // Long enough for the drop to fall and be walked over, short enough that she
 // isn't standing in a clearing admiring it.
 const PICKUP_MS = 6000;
+// How many logs up a trunk are cut from one spot: about as high as she can reach.
+const TRUNK_CUT = 4;
 const PICKUP_WALK_MS = 8000;
 
 const methods = {
@@ -19,8 +21,13 @@ const methods = {
    * Digs up `count` of something. Looks first and says when there are none,
    * because "I mined 0 oak" and "there is no oak here" mean different things
    * to whatever is planning the next step.
+   *
+   * `enough` is an optional "is the bag already full of what we came for?" check,
+   * asked before each block. Counting blocks broken is not counting items held: a
+   * drop she failed to reach is not counted, but she may well pick it up on the way
+   * to the next one, and without this she kept digging with 18 of the 14 she needed.
    */
-  async mine(name, count = 1, maxDistance = DEFAULT_SEARCH) {
+  async mine(name, count = 1, maxDistance = DEFAULT_SEARCH, enough = null) {
     const blocked = this.busy();
     if (blocked) return { ok: false, detail: blocked };
 
@@ -28,21 +35,27 @@ const methods = {
     const ids = this.ids(names);
     if (!ids.length) return { ok: false, detail: `"${name}" 이 뭔지 모르겠어` };
 
-    const positions = this.bot.findBlocks({ matching: ids, maxDistance, count });
+    // For logs, ask for more places than blocks wanted: several of the nearest logs are
+    // usually the same trunk, and each trunk only gives a few from one spot.
+    const wantsLogs = names.some((n) => /_log$|_stem$/.test(n));
+    const positions = this.bot.findBlocks({ matching: ids, maxDistance, count: wantsLogs ? Math.max(count * 4, 16) : count });
     if (!positions.length) {
       return { ok: false, detail: `${maxDistance}칸 안에 ${name} 이 없어` };
     }
 
-    const targets = positions
-      .map((p) => this.bot.blockAt(p))
-      .filter(Boolean)
-      .map((b) => this.trunkBase(b));
+    const targets = this.planTargets(positions);
+    if (!targets.length) return { ok: false, detail: `${name} 을 찾았는데 블록 정보가 없어` };
     let got = 0;
     let lastProblem = null;
     // A whole-job budget as well as a per-block one: three blocks that each
     // take their full timeout is four minutes of the planner waiting on one verb.
     const deadline = Date.now() + MINE_BUDGET_MS;
     for (const target of targets) {
+      if (got >= count) break;
+      if (enough && enough()) {
+        this.log("[기술] 가방에 이미 충분해서 그만 캔다");
+        break;
+      }
       const stop = this.busy();
       if (stop) {
         this.log(`[기술] 캐기 중단 — ${stop}`);
@@ -88,6 +101,42 @@ const methods = {
   },
 
   /**
+   * What to dig, from the places a search found, nearest first.
+   *
+   * A log is swapped for the bottom of its own trunk and the few logs above it, because
+   * the whole column can be cut from one spot (the nearest log is usually partway up a
+   * tree where there is nowhere to stand). Logs do not fall when the one under them is
+   * cut, so the base alone is one log per tree. Every block appears once, however many
+   * of the found places belong to the same trunk. Anything that is not a log is kept as it is.
+   */
+  planTargets(positions) {
+    const seen = new Set();
+    const targets = [];
+    const add = (block) => {
+      const key = `${block.position.x},${block.position.y},${block.position.z}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      targets.push(block);
+    };
+    for (const position of positions) {
+      const block = this.bot.blockAt(position);
+      if (!block) continue;
+      if (!/_log$|_stem$/.test(block.name)) {
+        add(block);
+        continue;
+      }
+      const base = this.trunkBase(block);
+      add(base);
+      for (let up = 1; up < TRUNK_CUT; up += 1) {
+        const above = this.bot.blockAt(base.position.offset(0, up, 0));
+        if (!above || above.name !== base.name) break;
+        add(above);
+      }
+    }
+    return targets;
+  },
+
+  /**
    * The bottom of a trunk, given any block of it.
    *
    * The nearest log is usually partway up a tree, and there is nowhere to stand
@@ -127,6 +176,9 @@ const methods = {
     // spots around it are full of leaves, so there is nowhere to stand and it
     // spends its whole timeout looking.
     if (!this.inReach(target.position)) {
+      const route = this.checkPath(new goals.GoalGetToBlock(x, y, z));
+      this.log(`[기술] 길 확인: ${route.status} (${route.steps}걸음)`);
+      if (!route.ok) throw new Error("거기까지 가는 길이 없어");
       try {
         // GoalGetToBlock, not GoalNear: "stand somewhere you can touch this"
         // rather than "stand within N of this point". A block inside a tree or
@@ -188,7 +240,8 @@ const methods = {
         (e) =>
           e &&
           !seen.has(e.id) &&
-          (e.name === "item" || e.objectType === "Item" || e.displayName === "Item") &&
+          // Not `objectType`: reading it prints a deprecation trace for every entity checked.
+          (e.name === "item" || e.displayName === "Item") &&
           e.position.distanceTo(position) < 6
       );
       if (!drop) {
@@ -196,6 +249,9 @@ const methods = {
         continue;
       }
       seen.add(drop.id);
+      const route = this.checkPath(new goals.GoalNear(drop.position.x, drop.position.y, drop.position.z, 1));
+      this.log(`[기술] 떨어진 걸 주우러 간다 (${drop.position.distanceTo(this.bot.entity.position).toFixed(1)}칸, 길 ${route.status} ${route.steps}걸음)`);
+      if (!route.ok) continue;
       // Range 1, not 0: mineflayer picks an item up on contact, and demanding
       // she stand exactly on its block is a goal that often cannot be met.
       try {
@@ -205,8 +261,11 @@ const methods = {
           "줍기"
         );
         await new Promise((r) => setTimeout(r, 400));
-      } catch {
-        /* one unreachable drop is not worth failing the dig over */
+      } catch (err) {
+        // One unreachable drop is not worth failing the dig over, but the reason is
+        // worth keeping: this is where "broke it, got nothing" comes from.
+        this.bot.pathfinder.setGoal(null);
+        this.log(`[기술] 못 주웠어: ${err.message}`);
       }
     }
   },

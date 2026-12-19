@@ -28,8 +28,10 @@ Once the planner is attached, these chat commands go away.
 minecraft/
   bot.js        the mineflayer bot (entry point); try skills through chat
   reflexes.js   reactions that keep her alive: eat, flee, fight back, sleep. No LLM
-  skills/       what she knows how to do. One file per kind of verb (move, mine, craft)
+  windowfix.js  keeps one `stateId` per window (mineflayer keeps a single one, which breaks crafting at a table)
+  skills/       what she knows how to do. One file per kind of verb (move, mine, place, craft)
                   base.js (shared class) · table.js (the list the planner picks from) · index.js (puts them together)
+                  opening.js / startorder.js: what a new life does first, in code, without asking the planner
   agent.js      the planner client: sends the situation to the server, runs the skills it returns
   jdk/          Java 25 (not committed)
   server/       the Paper server and its world (not committed)
@@ -47,6 +49,7 @@ A plugin that installs is not a plugin that works. What was found by connecting 
 |---|---|
 | `mineflayer-collectblock` times out even on a block two squares away, and returns success without the item reaching the inventory | **Not used.** `digOne()` in `skills/mine.js` does move → tool → `bot.dig` → pick up the drop itself. Each of those three works fine. |
 | In the 2×2 inventory grid, recipes that **only partly fill it** break. Asking for sticks (two planks, one above the other) places a single plank, and the server turns it into a **button** | `fitsInventoryGrid()` filters: only recipes that fill the 2×2 completely, or have no shape, are made there; everything else uses a crafting table. |
+| **Crafting at a table silently fails.** mineflayer puts one `stateId` on every window click, taken from whichever `set_slot` / `window_items` packet came last. With a table open the server also keeps sending slot updates for the player's own window, so the id is wrong, the server treats each click as out of date and resends the whole window, and that resend overwrites the cursor. A pickaxe came out with a plank where the second stick goes, the result slot stayed empty, and `bot.craft` **returned without an error**. | `windowfix.js` remembers the id per window and puts the right one on each click. `craft()` also checks that the item actually appeared in the bag instead of trusting the call. Found by reading the server's own view (`data get entity Shiro Inventory`), not the bot's. |
 | `mineflayer-pvp` listens for an old event name (`physicTick`) and prints a warning | Harmless. Ignore it. |
 | `mineflayer-pvp` pulls in a **copy of mineflayer 2.41.0** through `mineflayer-utils` | No problem now, but if pvp acts strangely, suspect this first. |
 

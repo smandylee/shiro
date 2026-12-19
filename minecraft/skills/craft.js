@@ -19,28 +19,72 @@ const TABLE_USE_RANGE = 4;
  */
 function fitsInventoryGrid(recipe) {
   if (!recipe.inShape) return true;
+  // Exactly 2x2, every cell used. A 2x1 recipe (sticks) leaves two cells empty, which is
+  // the case that went wrong: it passed a check for "no holes" and came out as a button.
   const rows = recipe.inShape.length;
   const cols = Math.max(...recipe.inShape.map((row) => row.length));
-  if (rows > 2 || cols > 2) return false;
+  if (rows !== 2 || cols !== 2) return false;
   return recipe.inShape.every((row) => row.length === cols && row.every((cell) => cell !== null));
 }
 
+/** The four crafting cells of her own inventory window (slot 0 is the result). */
+const CRAFT_GRID_SLOTS = [1, 2, 3, 4];
+
 const methods = {
+  /**
+   * Empties the crafting cells of her own inventory. A craft that fails halfway leaves
+   * an item sitting in them, and every craft after it then waits twenty seconds for a
+   * result that never comes.
+   */
+  async clearCraftGrid() {
+    for (const slot of CRAFT_GRID_SLOTS) {
+      if (!this.bot.inventory.slots[slot]) continue;
+      try {
+        await this.bot.putAway(slot);
+        this.log(`[기술] 제작칸 ${slot} 에 남은 걸 치웠어`);
+      } catch (err) {
+        this.log(`[기술] 제작칸 ${slot} 을 못 치웠어: ${err.message}`);
+      }
+    }
+  },
+
+  /** Waits until she holds at least `atLeast` of an item, up to a few seconds. */
+  async waitForItem(name, atLeast, ms = 3000) {
+    const deadline = Date.now() + ms;
+    while (Date.now() < deadline) {
+      if (this.countItem(name) >= atLeast) return true;
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    return this.countItem(name) >= atLeast;
+  },
+
   /** The nearest table, or one she puts down herself. Most recipes need one. */
   async craftingTable() {
     const id = this.mcData.blocksByName.crafting_table?.id;
     const existing = id ? this.bot.findBlock({ matching: [id], maxDistance: 16 }) : null;
     if (existing) {
-      if (existing.position.distanceTo(this.bot.entity.position) > TABLE_USE_RANGE) {
-        const { x, y, z } = existing.position;
+      if (existing.position.distanceTo(this.bot.entity.position) <= TABLE_USE_RANGE) return existing;
+
+      // A table in sight is not a table she can get to: it can be across a drop or a
+      // wall. Check the route before spending a 45-second walk on it, and if there is
+      // no way, put down her own beside her instead of giving up on crafting.
+      const { x, y, z } = existing.position;
+      const goal = new goals.GoalNear(x, y, z, 3);
+      const route = this.checkPath(goal);
+      // "partial" is a path that ends short of the goal. Fine for wandering toward a
+      // tree; for a table it means walking the full timeout and arriving nowhere.
+      if (route.ok && route.status === "success") {
         try {
-          await this.withTimeout(this.bot.pathfinder.goto(new goals.GoalNear(x, y, z, 3)), MOVE_TIMEOUT_MS, "작업대로 이동");
+          await this.withTimeout(this.bot.pathfinder.goto(goal), MOVE_TIMEOUT_MS, "작업대로 이동");
         } catch (err) {
           this.bot.pathfinder.setGoal(null);
           this.log(`[기술] 작업대까지 못 갔어: ${err.message}`);
         }
+        if (existing.position.distanceTo(this.bot.entity.position) <= TABLE_USE_RANGE) return existing;
+      } else {
+        this.log(`[기술] 저 작업대까지 가는 길이 없어 (${route.status})`);
       }
-      return existing;
+      this.log("[기술] 그 작업대는 포기하고 여기에 새로 놓는다");
     }
 
     if (this.countItem("crafting_table") === 0) {
@@ -62,18 +106,10 @@ const methods = {
       }
     }
 
-    const item = this.bot.inventory.items().find((i) => i.name === "crafting_table");
-    if (!item) return null;
-
-    // Place it, then look for where it actually landed — placing can succeed
-    // against a face other than the one we aimed at.
-    const ground = this.bot.blockAt(this.bot.entity.position.offset(0, -1, 0));
-    if (!ground) return null;
-    try {
-      await this.bot.equip(item, "hand");
-      await this.bot.placeBlock(ground, { x: 0, y: 1, z: 0 });
-    } catch (err) {
-      this.log(`[기술] 작업대 설치 실패: ${err.message}`);
+    // Beside her, not under her: the cell at her feet is hers, and the server refuses it.
+    const placed = await this.placeNearby("crafting_table");
+    if (!placed.ok) {
+      this.log(`[기술] 작업대 설치 실패: ${placed.detail}`);
       return null;
     }
     return id ? this.bot.findBlock({ matching: [id], maxDistance: 6 }) : null;
@@ -93,6 +129,8 @@ const methods = {
     // know she is standing in a birch forest.
     const candidates = (GROUPS[name] ?? [name]).filter((n) => this.mcData.itemsByName[n]);
     if (!candidates.length) return { ok: false, detail: `"${name}" 이라는 아이템이 없어` };
+
+    await this.clearCraftGrid();
 
     // A table only gets fetched once, and never for the table itself.
     let table = null;
@@ -117,8 +155,16 @@ const methods = {
       }
       if (!recipes.length) continue;
 
+      const before = this.countItem(candidate);
+      this.log(`[기술] 제작 ${candidate}: ${using ? "작업대에서" : "가방 제작칸에서"}, 레시피 ${recipes.length}개 중 첫째 ${JSON.stringify(recipes[0].inShape ?? "모양 없음")}`);
       try {
         await this.withTimeout(this.bot.craft(recipes[0], count, using), SKILL_TIMEOUT_MS, "제작");
+        // A craft that returns is not a craft that happened: the server can ignore the
+        // clicks and the call still comes back without an error. What counts is the item
+        // showing up in the bag, which can also take a moment after the window closes.
+        if (!(await this.waitForItem(candidate, before + 1))) {
+          return { ok: false, detail: `${candidate} 을 만들었다는데 가방에 안 생겼어 (${using ? "작업대에서" : "가방 제작칸에서"} 시도)` };
+        }
         return { ok: true, detail: `${candidate} ${count}개 만들었어 (가진 것 ${this.countItem(candidate)}개)` };
       } catch (err) {
         return { ok: false, detail: `${candidate} 만들다 실패했어: ${err.message}` };
@@ -162,4 +208,4 @@ const methods = {
   },
 };
 
-module.exports = { methods, fitsInventoryGrid };
+module.exports = { methods, fitsInventoryGrid, TABLE_USE_RANGE };

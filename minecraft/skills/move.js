@@ -4,7 +4,30 @@ const { SKILL_TIMEOUT_MS } = require("./base.js");
 
 const MOVE_TIMEOUT_MS = 45_000;
 
+// How long to spend working out whether a place can be reached at all.
+const PATH_CHECK_MS = 2500;
+
 const methods = {
+  /**
+   * Whether there is a way to `goal`, worked out without moving. Walking toward
+   * something with no route spends the whole movement timeout going nowhere — a tree
+   * on top of a cliff cost 45 seconds each — so this is asked first.
+   * `{ ok, status, steps }`; when it cannot tell, it says ok and lets the walk decide.
+   */
+  checkPath(goal, ms = PATH_CHECK_MS) {
+    try {
+      const search = this.bot.pathfinder.getPathFromTo(this.movements, this.bot.entity.position, goal, {
+        timeout: ms,
+        tickTimeout: ms,
+      });
+      const { result } = search.next().value;
+      const gone = result.status === "noPath" || result.status === "timeout";
+      return { ok: !gone, status: result.status, steps: result.path?.length ?? 0 };
+    } catch (err) {
+      return { ok: true, status: `확인 못 함 (${err.message})`, steps: 0 };
+    }
+  },
+
   async goTo(x, y, z, range = 1) {
     const blocked = this.busy();
     if (blocked) return { ok: false, detail: blocked };
@@ -44,12 +67,23 @@ const methods = {
     }
     if (groundY === null) return;
 
-    this.log(`[기술] 나뭇잎 위라 ${Math.round(this.bot.entity.position.y - groundY)}칸 내려간다`);
+    const height = Math.round(this.bot.entity.position.y - groundY);
+    this.log(`[기술] 나뭇잎 위라 ${height}칸 내려간다`);
+
+    // The pathfinder will not plan a fall of more than a few blocks, and a treetop is
+    // higher than that — so without this she stays up there for good (it is where the
+    // world's spawn point can land her). A drop of six or seven blocks costs a couple
+    // of hearts, which is fine at full health and not otherwise.
+    const normalDrop = this.movements.maxDropDown;
+    const canDrop = height <= 10 && this.bot.health > 12;
+    if (canDrop) this.movements.maxDropDown = Math.max(normalDrop, height + 1);
     try {
       await this.withTimeout(this.bot.pathfinder.goto(new goals.GoalY(groundY)), MOVE_TIMEOUT_MS, "내려가기");
     } catch (err) {
       this.bot.pathfinder.setGoal(null);
       this.log(`[기술] 못 내려왔어: ${err.message}`);
+    } finally {
+      this.movements.maxDropDown = normalDrop;
     }
   },
 };

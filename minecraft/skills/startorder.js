@@ -12,6 +12,7 @@
 // furnace 8.
 const { GROUPS } = require("./base.js");
 const { WOOD_TARGET } = require("./opening.js");
+const { TABLE_USE_RANGE } = require("./craft.js");
 
 // Fewer logs than this cannot cover a table, sticks, a pickaxe and a second table
 // further on, so the sequence stops and says so instead of limping on.
@@ -107,9 +108,14 @@ const methods = {
 
   /** A table within reach of where she is, putting one down if there is none. */
   async ensureTable() {
-    if (this.tableBlock()) return { ok: true, detail: "" };
-    const planks = await this.ensure("planks", 4);
-    if (!planks.ok) return planks;
+    const near = this.tableBlock();
+    if (near && near.position.distanceTo(this.bot.entity.position) <= TABLE_USE_RANGE) return { ok: true, detail: "" };
+    // A table further off may not be reachable, and then craftingTable() puts down a
+    // new one, which takes four planks. So have them before asking, not after.
+    if (this.countItem("crafting_table") === 0) {
+      const planks = await this.ensure("planks", 4);
+      if (!planks.ok) return planks;
+    }
     const table = await this.craftingTable();
     return table ? { ok: true, detail: "" } : { ok: false, detail: "작업대를 못 놓았어" };
   },
@@ -130,7 +136,7 @@ const methods = {
     let lastProblem = null;
     for (let round = 0; round < STONE_ROUNDS && this.have("cobblestone") < need && Date.now() < deadline; round += 1) {
       const before = this.have("cobblestone");
-      const result = await this.mine("plain_stone", need - before);
+      const result = await this.mine("plain_stone", need - before, undefined, () => this.have("cobblestone") >= need);
       if (!result.ok) lastProblem = result.detail;
       if (this.busy()) break;
       if (this.have("cobblestone") > before) {

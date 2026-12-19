@@ -20,6 +20,7 @@ const { loader: autoEat } = require("mineflayer-auto-eat");
 // No mineflayer-collectblock: on 26.1 it times out on blocks two steps away and
 // reports success without picking anything up. skills/mine.js does those steps itself.
 const { installReflexes } = require("./reflexes.js");
+const { fixWindowStateIds } = require("./windowfix.js");
 const { Skills } = require("./skills/index.js");
 const { startAgent } = require("./agent.js");
 
@@ -119,6 +120,8 @@ function connect() {
     version: VERSION,
     auth: "offline",
   });
+  // Must come before anything is sent: see windowfix.js (crafting at a table was silently broken).
+  fixWindowStateIds(bot);
 
   let skills = null;
   let reflexes = null;
@@ -154,15 +157,27 @@ function connect() {
     log(`들어왔다. 위치 ${x.toFixed(1)}, ${y.toFixed(1)}, ${z.toFixed(1)}`);
     bot.chat("안녕! 나 시로야.");
 
-    setupTimer = setTimeout(() => {
+    setupTimer = setTimeout(async () => {
       reflexes = installReflexes(bot, { log });
       skills = new Skills(bot, { log, state: reflexes.state });
       log("반사신경과 기술 준비됨");
       startViewer(bot);
       // She may have been left in a treetop by whatever she was doing before
-      // the restart, and leaves do not stay there.
-      void skills.descendIfStranded();
-      agent = startAgent({ bot, skills, state: reflexes.state, log });
+      // the restart (or spawned in one), and leaves do not stay there. The agent only
+      // starts once she is down: both of them give the pathfinder a goal, and whichever
+      // comes second cancels the first.
+      try {
+        await skills.descendIfStranded();
+      } catch (err) {
+        log(`내려오다 오류: ${err.message}`);
+      }
+      // MC_NO_AGENT=1: she does nothing on her own, and the chat commands are the only way in.
+      // For trying one skill at a time without the planner (and its bill) taking over.
+      if (process.env.MC_NO_AGENT) {
+        log("MC_NO_AGENT: 계획 에이전트는 켜지 않는다 (채팅 명령만)");
+      } else {
+        agent = startAgent({ bot, skills, state: reflexes.state, log });
+      }
     }, CHUNK_SETTLE_MS);
   });
 

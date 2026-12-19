@@ -8,6 +8,7 @@ const assert = require("node:assert/strict");
 const { Skills, GROUPS } = require("../skills/index.js");
 const { TABLE } = require("../skills/table.js");
 const { fitsInventoryGrid } = require("../skills/craft.js");
+const { Vec3 } = require("vec3");
 
 /** A Skills with no bot behind it. `over` replaces whatever a check needs. */
 function bare(over = {}) {
@@ -127,6 +128,8 @@ console.log("2 the table: five rows, each described, catalog hands out names and
   assert.equal(fitsInventoryGrid({ inShape: [[1, 1], [1, null]] }), false, "a 2x2 with a hole");
   assert.equal(fitsInventoryGrid({ inShape: [[1, 1, 1], [1, 1, 1]] }), false, "wider than 2");
   assert.equal(fitsInventoryGrid({ inShape: [[1], [1], [1]] }), false, "taller than 2");
+  assert.equal(fitsInventoryGrid({ inShape: [[1], [1]] }), false, "sticks: 2 by 1 leaves the grid half empty and came out as a button");
+  assert.equal(fitsInventoryGrid({ inShape: [[1, 1]] }), false, "1 by 2 is no better");
   console.log("8 fitsInventoryGrid keeps its rule");
 
   // 9 the opening: wood first, in a new life
@@ -210,7 +213,9 @@ console.log("2 the table: five rows, each described, catalog hands out names and
       mcData: { blocksByName: { crafting_table: { id: 3 }, stone: { id: 2 } }, itemsByName: {} },
       bot: {
         inventory: { items: () => Object.entries(inv).map(([name, count]) => ({ name, count })) },
-        findBlock: () => (table ? { position: {} } : null),
+        entity: { position: new Vec3(0, 64, 0) },
+        // A table right beside her: ensureTable only trusts one it can use from where she stands.
+        findBlock: () => (table ? { position: new Vec3(1, 64, 0) } : null),
       },
       mine: async (what, count) => {
         log.push(`mine ${what} ${count}`);
@@ -306,6 +311,73 @@ console.log("2 the table: five rows, each described, catalog hands out names and
   assert.equal(w.inv.furnace, 1);
   assert.equal(w.inv.stone_axe, 1);
   console.log("10 start sequence: right order and counts, resumes without remaking, stops with a reason, reflexes are not failures");
+
+  // 11 what to dig: a trunk is cut from the bottom up, once, however many of its logs were found
+  {
+
+    const world = new Map();
+    const put = (x, y, z, name) => world.set(`${x},${y},${z}`, { name, position: new Vec3(x, y, z) });
+    for (let y = 64; y <= 70; y += 1) put(0, y, 0, "birch_log"); // a tall trunk
+    for (let y = 70; y <= 71; y += 1) put(5, y, 5, "birch_log"); // a trunk with only two logs
+    put(8, 60, 8, "stone");
+    const s = bare({ bot: { blockAt: (p) => world.get(`${p.x},${p.y},${p.z}`) ?? null } });
+    const names = (targets) => targets.map((t) => `${t.position.x},${t.position.y},${t.position.z}`);
+
+    // three of the found logs are on the same trunk, and none of them is its bottom
+    const found = [new Vec3(0, 66, 0), new Vec3(0, 67, 0), new Vec3(0, 69, 0)];
+    assert.deepEqual(names(s.planTargets(found)), ["0,64,0", "0,65,0", "0,66,0", "0,67,0"], "bottom first, four up, no repeats");
+
+    // a short trunk gives what it has; a second trunk follows the first
+    const two = names(s.planTargets([...found, new Vec3(5, 71, 5)]));
+    assert.deepEqual(two.slice(4), ["5,70,5", "5,71,5"]);
+
+    // something that is not a log is kept as found, and a place with no block is skipped
+    assert.deepEqual(names(s.planTargets([new Vec3(8, 60, 8), new Vec3(9, 9, 9)])), ["8,60,8"]);
+    assert.deepEqual(s.planTargets([]), []);
+    console.log("11 planTargets: one trunk is cut bottom-up from one spot, each block once");
+  }
+
+  // 12 where a block can go: beside her, never in her own cell
+  {
+
+    const cells = new Map();
+    const set = (x, y, z, name, boundingBox = "block") => cells.set(`${x},${y},${z}`, { name, boundingBox, position: new Vec3(x, y, z) });
+    // flat floor at y=63, air above it; she stands at (0,64,0)
+    for (let x = -3; x <= 3; x += 1) {
+      for (let z = -3; z <= 3; z += 1) {
+        set(x, 63, z, "grass_block");
+        set(x, 64, z, "air", "empty");
+      }
+    }
+    const s = bare({ bot: { blockAt: (p) => cells.get(`${p.x},${p.y},${p.z}`) ?? null } });
+    const feet = new Vec3(0, 64, 0);
+
+    let spots = s.placeSpots(feet);
+    assert.equal(spots.length, 12);
+    assert.ok(spots.every((sp) => !(sp.cell.x === 0 && sp.cell.z === 0)), "never her own cell");
+    assert.deepEqual([spots[0].cell.x, spots[0].cell.z], [1, 0], "nearest side first");
+    assert.equal(spots[0].under.name, "grass_block");
+
+    set(1, 63, 0, "water", "empty"); // water under the first side is no footing
+    set(-1, 64, 0, "oak_log", "block"); // something already in the second side
+    spots = s.placeSpots(feet);
+    assert.equal(spots.length, 10);
+    assert.ok(!spots.some((sp) => sp.cell.x === 1 && sp.cell.z === 0));
+    assert.ok(!spots.some((sp) => sp.cell.x === -1 && sp.cell.z === 0));
+
+    // a cliff edge: nothing under any neighbour
+    const edge = bare({ bot: { blockAt: (p) => (p.y === 64 ? { name: "air", boundingBox: "empty", position: p } : { name: "air", boundingBox: "empty", position: p }) } });
+    assert.deepEqual(edge.placeSpots(feet), []);
+
+    // with nothing to place, or nowhere to place it, the answer says so
+    const empty = bare({ bot: { inventory: { items: () => [] }, entity: { position: new Vec3(0.4, 64, 0.4) }, blockAt: () => null } });
+    assert.match((await empty.placeNearby("crafting_table")).detail, /가방에 없어/);
+    const stuck = bare({ bot: { inventory: { items: () => [{ name: "crafting_table", count: 1 }] }, entity: { position: new Vec3(0.4, 64, 0.4) }, blockAt: () => null } });
+    const r2 = await stuck.placeNearby("crafting_table");
+    assert.equal(r2.ok, false);
+    assert.match(r2.detail, /빈 자리가 주변에 없어/);
+    console.log("12 placeSpots: beside her, on solid ground, never her own cell");
+  }
 
   console.log("ok");
 })().catch((err) => {
