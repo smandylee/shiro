@@ -6,6 +6,7 @@ import { stripMarks, showNarrationSmall } from "./tts/marks.js";
 import { StreamedReply } from "./reply.js";
 import { addTurn, getRecentTurnsWithTime, markNarrated } from "./memory/shortterm.js";
 import { markDays } from "./clock.js";
+import { noticeOwnerArrival } from "./pattern.js";
 import { remember, recall } from "./memory/longterm.js";
 import { getContact } from "./memory/contacts.js";
 import { noteOwnerTurn } from "./memory/mood.js";
@@ -182,6 +183,8 @@ export type TurnInput = {
 
 export async function runTurn(input: TurnInput): Promise<void> {
   const { channel, channelId, isOwner, authorId, authorName, content } = input;
+  // When the owner is around, from every way they talk to her (pattern.ts): the times only.
+  if (isOwner) noticeOwnerArrival();
   const history = markDays(getRecentTurnsWithTime(channelId, HISTORY_LIMIT));
 
   console.log(`[DM${isOwner ? "" : " guest"}${input.via === "voice" ? " voice" : input.via === "app" ? " app" : ""}] ${authorName}: ${content}`);

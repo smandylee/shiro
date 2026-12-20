@@ -16,6 +16,7 @@ import { listFacts, renderProfile } from "./memory/profile.js";
 import { moodBlock } from "./memory/mood.js";
 import { mindBlock, note } from "./mind.js";
 import { connectionDrive, DEFAULT_DRIVE, type DriveConfig } from "./drive-core.js";
+import { receptivityNow } from "./pattern.js";
 import {
   addCuriosity,
   askableCuriosities,
@@ -115,10 +116,17 @@ export async function maybeChat(now: Date, channelId: string, channel: SendableC
 
   let askable = askableCuriosities(now.getTime());
   // Does she want to talk yet? Quiet builds the need; things to ask build it faster; a day full of talk slower.
-  const situation = { quietMs: Math.min(quietMs, 24 * 3600_000), askable: askable.length, ownerTurnsToday: countOwnerTurnsSince(channelId, startOfDay(now.getTime())) };
+  // ...and sooner at times of day when her questions have been answered, later when they have not (pattern.ts).
+  const received = receptivityNow(now.getTime());
+  const situation = {
+    quietMs: Math.min(quietMs, 24 * 3600_000),
+    askable: askable.length,
+    ownerTurnsToday: countOwnerTurnsSince(channelId, startOfDay(now.getTime())),
+    tauFactor: received.factor,
+  };
   const drive = connectionDrive(situation, DRIVE);
   if (drive < DRIVE.threshold) return;
-  const why = `대화하고 싶음 ${drive.toFixed(2)} · 조용 ${Math.round(situation.quietMs / 60_000)}분 · 물을 것 ${situation.askable}개 · 오늘 주인님 말 ${situation.ownerTurnsToday}번`;
+  const why = `대화하고 싶음 ${drive.toFixed(2)} · 조용 ${Math.round(situation.quietMs / 60_000)}분 · 물을 것 ${situation.askable}개 · 오늘 주인님 말 ${situation.ownerTurnsToday}번 · 이 시간대 답장률 ${Math.round(received.rate * 100)}%`;
 
   if (askable.length === 0) {
     // Nothing that can be asked yet. Rather than say nothing until the owner

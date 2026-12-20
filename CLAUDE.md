@@ -43,6 +43,8 @@ orchestrator/   TS, ESM, tsx로 실행. VM(홍콩 Lightsail)에서 systemd로 24
   src/wake.ts         주인님의 하루가 시작된 순간 감지 (기기 연결·첫 메시지, 4시간+ 부재 뒤. 주인님은 항상 자리비움이라 상태 글자는 안 본다). 규칙은 wake-core.ts
   src/open-items.ts   열린 할 일·Canvas 마감을 주인님 대화에 붙인다 (있을 때만) → "냈어" 한마디로 닫힌다
   src/mind.ts         시로의 머릿속 (공유 무대): 모든 부분이 한 일을 이유와 함께 `note()` 로 적고(`mind_log` 표), 말하는 곳은 모두 최근 12시간을 읽는다. 규칙은 mind-core.ts
+  src/pattern.ts      예측·학습: 주인님이 언제 있는지(`owner_activity` — 시각만, 180일, 첫 기동 때 장기기억 시각으로 채움), 평소와 다름(이상한 시간·긴 공백)을 `mind_log`에
+                      "알아챔"으로, 시간대별 답장률로 "대화하고 싶음" 속도 조정. 규칙은 pattern-core.ts
   src/clock.ts        지금 날짜·시각 문구, 대화 기록의 날짜 경계 표시 (모든 대화 끝에 "(지금: …)"을 붙인다)
   src/attention-core.ts  알릴 것의 후보 목록·순서·겹치는 일정 찾기 (`proactive.ts`의 `maybeAttention`이 쓴다. "알릴 만한가"는 코드 규칙, 모델에게 묻지 않는다)
   src/notify-core.ts, notify-prefs.ts  `/알림`: 시로가 먼저 하는 말을 종류별로 켜고 끈다 (`notify:<종류>`, 없으면 켜짐). 새 종류의 알림을 만들면 여기 종류에 넣고 `notifyOn`을 건다

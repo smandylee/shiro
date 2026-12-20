@@ -24,12 +24,18 @@ export type DriveConfig = {
 
 export const DEFAULT_DRIVE: DriveConfig = { floorMs: 20 * 60_000, tauMs: 45 * 60_000, threshold: 0.6, perQuestion: 0.35, satedAfter: 40 };
 
-export type Situation = { quietMs: number; askable: number; ownerTurnsToday: number };
+export type Situation = {
+  quietMs: number;
+  askable: number;
+  ownerTurnsToday: number;
+  /** Learned from how her questions are received at this time of day (pattern-core.ts): below 1, the need builds faster. */
+  tauFactor?: number;
+};
 
 function tauFor(s: Situation, cfg: DriveConfig): number {
   const eager = 1 + cfg.perQuestion * Math.min(Math.max(0, s.askable), 4);
   const sated = 1 + Math.min(1, Math.max(0, s.ownerTurnsToday) / cfg.satedAfter);
-  return (cfg.tauMs / eager) * sated;
+  return (cfg.tauMs / eager) * sated * (s.tauFactor ?? 1);
 }
 
 /** How much she wants to talk, 0..1. */

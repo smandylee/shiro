@@ -16,6 +16,7 @@ import { maybeReflectOnDay } from "./memory/mood-learn.js";
 import { maybeLearnSelf } from "./memory/self-learn.js";
 import { moodBlock } from "./memory/mood.js";
 import { mindBlock, note, recentTalkBlock } from "./mind.js";
+import { noticeLongSilence } from "./pattern.js";
 import { wokeToday } from "./wake.js";
 import { findConflicts, rankCandidates, type Candidate } from "./attention-core.js";
 import { notifyOn } from "./notify-prefs.js";
@@ -81,6 +82,8 @@ export async function checkProactive(getChannel: GetChannel): Promise<void> {
     // them, and the nudge below doesn't repeat them a minute later.
     if (await maybeBrief(now, channelId, channel)) return;
     await maybeAttention(now, channelId, channel, getChannel);
+    // A silence much longer than usual is something to have noticed (pattern.ts); it only notes it.
+    noticeLongSilence(now.getTime());
     // Last, so a nudge sent this tick counts as recent talk and she holds off.
     await maybeChat(now, channelId, channel);
     // Reads the day's conversation once, in the small hours; sends nothing.

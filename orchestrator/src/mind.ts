@@ -45,6 +45,13 @@ export function recentEntries(now = Date.now()): MindEntry[] {
   return recent.all(now - STAGE_MS) as MindEntry[];
 }
 
+const byKind = db.prepare("SELECT id, at, faculty, kind, text, why FROM mind_log WHERE at >= ? AND faculty = ? AND kind = ? ORDER BY at ASC");
+
+/** Entries of one part and kind since `sinceMs`, oldest first: for learning from what she did. */
+export function entriesSince(sinceMs: number, faculty: Faculty, kind: Kind): MindEntry[] {
+  return byKind.all(sinceMs, faculty, kind) as MindEntry[];
+}
+
 /** The stage for a prompt; "" when there is nothing on it. For the conversation, which already shows what she said. */
 export function mindBlock(now = Date.now(), { skipSaid = true } = {}): string {
   try {
