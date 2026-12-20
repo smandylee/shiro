@@ -1,0 +1,8 @@
+{
+  "id": "shiro-actions",
+  "name": "Shiro actions",
+  "description": "Shiro's actions in the world (calendar, messages to others) as OpenClaw tools, checked by a policy hook and kept in a metadata-only ledger.",
+  "contracts": { "tools": ["shiro_calendar_create", "shiro_calendar_delete", "shiro_send_dm"] },
+  "activation": { "onStartup": true },
+  "configSchema": { "type": "object", "additionalProperties": false }
+}

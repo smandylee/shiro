@@ -67,6 +67,7 @@ avatar/         Electron, CommonJS. 로컬 PC에서 투명 오버레이로.
   browser.js            시로 전용 브라우저 (허용 사이트·비밀번호 금지·되돌리기 어려운 행동 승인 — 규칙은 여기서 코드로 강제)
   tools/*.mjs           레이어 빌드 파이프라인 및 확인용 렌더
 minecraft/      Node. 마크 전용 PC에서 시로가 혼자 노는 봇 (설계는 docs/minecraft.md)
+openclaw/shiro-actions/  OpenClaw 플러그인: 시로의 바깥 행동(일정 추가·삭제, 남에게 DM)을 OpenClaw 도구로. 규칙은 policy.js
 tools/          deploy(배포 스크립트), jobspy(채용 크롤러), autostart, google-reauth.js
 ```
 
@@ -119,6 +120,11 @@ orchestrator 로직은 모델·DB를 가짜로 바꿔 단위로 시험하고, �
   의 `runApprovedCommand` 하나뿐이다(가드레일 파일). 메일·일정·노트는 OpenClaw 를 거치지 않고 구글 API 를 직접 부른다.
   **실행 결과는 OpenClaw 에이전트의 말이 아니라 그 세션 기록 파일로 확인한다** (`verify-core.ts`: 일치/불일치/실행 안 함/승인 대기/오류, 로그 `[openclaw] verify`).
   실제로 PC 가 안 붙어 있을 때 에이전트가 gateway·sandbox 로 **다시 시도한 기록**이 있다 (WORKLOG 12/20). `/tools/invoke` 는 `exec` 를 기본 차단하고, 그 차단은 풀지 않기로 했다(주인님 결정).
+- **바깥세상을 바꾸는 행동은 OpenClaw 를 통과한다** (`openclaw/actions.ts` 의 `act()` → 게이트웨이 `/tools/invoke` → `shiro-actions` 플러그인의 규칙
+  → 허락되면 시로의 실행기(127.0.0.1:18792)가 1회용 표로 실제로 한다). 지금은 일정 추가·삭제, 남에게 DM. 모델 호출은 없다. **새로 그런 행동을 만들면 `act()` 로 감싸고
+  플러그인에 도구와 규칙을 더한다.** 시로가 주인님과 말하는 것은 거치지 않는다. `SHIRO_ACTION_SECRET`(서버 `/etc/shiro.env`, 게이트웨이도 같은 파일을 읽는다)이
+  있으면 켜지고, 켜지면 OpenClaw 가 꺼졌을 때 그 행동은 **안 한다**(fail-closed). 비상 정지: 서버에 `~/.openclaw/shiro-actions/STOP` 파일을 만든다.
+  플러그인을 고치면 서버 `~/openclaw-plugins/shiro-actions` 에 올리고 `sudo systemctl restart openclaw-gateway`.
 - **`ownerTools` 의 도구 선언을 바꾸면 올리기 전에 서버에서 실제 모델에 보내 스키마가 받아들여지는지 확인한다.** 도구 목록은 매 턴 같이 가서, 거부되면 **모든 대화가 실패**한다
   (서버의 `/etc/shiro.env` 를 읽어 `@google/genai` 로 선언 하나만 보내 보는 짧은 스크립트로 된다).
 - **장기기억은 서버 자신의 SQLite에 있다** (`memory/localstore.ts`, 벡터는 BLOB, 전부 RAM에 올려 내적으로 비교).

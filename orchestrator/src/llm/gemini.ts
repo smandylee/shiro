@@ -14,6 +14,7 @@ import { recordUsage, estimateKrw, formatUsage, type UsageCounts } from "../memo
 import { ai } from "./client.js";
 import { SYSTEM_PROMPT } from "../persona.js";
 import { runApprovedCommand } from "../openclaw/client.js";
+import { act } from "../openclaw/actions.js";
 import { proposeCommand, getPendingCommand, markCommand, cancelPending } from "../pc/commands.js";
 import { listUnreadEmails, searchEmails, readEmail } from "../google/gmail.js";
 import { listUpcomingEvents, createEvent, deleteEvent, type Repeat } from "../google/calendar.js";
@@ -28,7 +29,7 @@ import {
 } from "../memory/todos.js";
 import { saveNote, listNotes, readNote, searchNotes } from "../google/drive.js";
 import { sendDirectMessage, notifyOwner } from "../discord/actions.js";
-import { setContact, listContacts, findContactsByName } from "../memory/contacts.js";
+import { setContact, listContacts, findContactsByName, getContact } from "../memory/contacts.js";
 import { lookUpNamuWiki } from "../knowledge/namuwiki.js";
 import { searchWeb } from "../knowledge/websearch.js";
 import { requestScreenCapture } from "../avatar/bridge.js";
@@ -878,10 +879,19 @@ async function runTool(
             untilIso: args.repeatUntil as string | undefined,
           }
         : undefined;
-      return createEvent(args.summary as string, args.startIso as string, args.endIso as string, repeat);
+      // Through OpenClaw (openclaw/actions.ts): its policy sees exactly what will be done.
+      const summary = args.summary as string;
+      return act(
+        "shiro_calendar_create",
+        { summary, startIso: args.startIso, endIso: args.endIso, repeatFreq: freq, repeatCount: repeat?.count, repeatUntil: repeat?.untilIso },
+        () => createEvent(summary, args.startIso as string, args.endIso as string, repeat),
+        `캘린더에 "${summary}" 추가`
+      );
     }
-    case "delete_calendar_event":
-      return deleteEvent(args.eventId as string);
+    case "delete_calendar_event": {
+      const eventId = args.eventId as string;
+      return act("shiro_calendar_delete", { eventId }, () => deleteEvent(eventId), `캘린더 일정 하나 삭제`);
+    }
     case "add_todo": {
       const todo = addTodo(args.text as string, args.dueIso as string | undefined);
       return `할 일 추가했어:\n${formatTodo(todo)}`;
@@ -1047,7 +1057,9 @@ async function runTool(
         targetId = matches[0].discord_user_id;
       }
 
-      return sendDirectMessage(targetId, message);
+      const to = targetId;
+      const who = getContact(to)?.name;
+      return act("shiro_send_dm", { to, message }, () => sendDirectMessage(to, message), `${who ?? to}에게 DM`);
     }
     case "remember_person": {
       const userId = isOwner ? (args.userId as string) : senderId;

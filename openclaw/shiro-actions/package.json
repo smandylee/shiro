@@ -1,0 +1,8 @@
+{
+  "name": "shiro-actions",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "OpenClaw plugin: the actions Shiro takes in the world pass through OpenClaw's tool policy.",
+  "openclaw": { "extensions": ["./index.js"] }
+}

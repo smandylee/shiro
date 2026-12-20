@@ -7,7 +7,7 @@
 // Each place now notes what it did, and why, and each reads the same recent entries — a small, shared
 // stage in the sense of a global workspace. Nothing about when she acts changes here.
 
-export type Faculty = "chat" | "briefing" | "attention" | "chatter" | "wonder" | "watch" | "wake" | "command" | "todo" | "pattern";
+export type Faculty = "chat" | "briefing" | "attention" | "chatter" | "wonder" | "watch" | "wake" | "command" | "todo" | "pattern" | "act";
 /** said: she said it · held: she chose not to, for now · dropped: let go of · noticed: an event · did / failed: an action */
 export type Kind = "said" | "held" | "dropped" | "noticed" | "did" | "failed";
 
@@ -30,6 +30,7 @@ const FACULTY_WORD: Record<Faculty, string> = {
   command: "명령 실행",
   todo: "할 일",
   pattern: "평소와 다름",
+  act: "행동 (OpenClaw 통과)",
 };
 
 export const clip = (s: string, n = MAX_TEXT) => {
