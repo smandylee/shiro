@@ -4,7 +4,7 @@ import { parseEmotionTag } from "./persona.js";
 import { looksLikeRefusal } from "./refusal.js";
 import { stripMarks, showNarrationSmall } from "./tts/marks.js";
 import { StreamedReply } from "./reply.js";
-import { addTurn, getRecentTurnsWithTime } from "./memory/shortterm.js";
+import { addTurn, getRecentTurnsWithTime, markNarrated } from "./memory/shortterm.js";
 import { markDays } from "./clock.js";
 import { remember, recall } from "./memory/longterm.js";
 import { getContact } from "./memory/contacts.js";
@@ -38,6 +38,8 @@ export function runExclusive(channelId: string, fn: () => Promise<void>): void {
 export type TurnChannel = {
   send: (content: string) => Promise<unknown>;
   sendTyping: () => Promise<unknown>;
+  /** false: lines go out as soon as they are ready, without the typing pause a chat bubble gets (Shiro Home). */
+  paced?: boolean;
 };
 
 export type DiscordAttachment = {
@@ -135,11 +137,13 @@ async function sendAsChatBubbles(channel: TurnChannel, text: string, narrated = 
   );
 
   for (const line of bubbles) {
-    await channel.sendTyping();
-    // Just enough "typing" to feel like a person; replies are short now, and
-    // every extra second here is a second the owner waits after she has answered.
-    const typingDelay = Math.min(600 + line.length * 30, 2200);
-    await new Promise((resolve) => setTimeout(resolve, typingDelay));
+    if (channel.paced !== false) {
+      await channel.sendTyping();
+      // Just enough "typing" to feel like a person; replies are short now, and
+      // every extra second here is a second the owner waits after she has answered.
+      const typingDelay = Math.min(600 + line.length * 30, 2200);
+      await new Promise((resolve) => setTimeout(resolve, typingDelay));
+    }
     await channel.send(line);
   }
 }
@@ -171,7 +175,7 @@ export type TurnInput = {
   content: string;
   attachments: Iterable<DiscordAttachment>;
   /** How it arrived, for the log only. */
-  via?: "text" | "voice";
+  via?: "text" | "voice" | "app";
   /** The channel set aside for narrated talk: the reply is mostly narration with "quoted" dialogue; only the dialogue is voiced. */
   narration?: boolean;
 };
@@ -180,7 +184,7 @@ export async function runTurn(input: TurnInput): Promise<void> {
   const { channel, channelId, isOwner, authorId, authorName, content } = input;
   const history = markDays(getRecentTurnsWithTime(channelId, HISTORY_LIMIT));
 
-  console.log(`[DM${isOwner ? "" : " guest"}${input.via === "voice" ? " voice" : ""}] ${authorName}: ${content}`);
+  console.log(`[DM${isOwner ? "" : " guest"}${input.via === "voice" ? " voice" : input.via === "app" ? " app" : ""}] ${authorName}: ${content}`);
 
   // Per-stage timing, logged once per reply — replies were taking 15-20s and
   // the model call alone measures ~2s, so the time is going somewhere else.
@@ -316,7 +320,8 @@ export async function runTurn(input: TurnInput): Promise<void> {
   }
 
   addTurn(channelId, "user", said);
-  addTurn(channelId, "model", raw);
+  const replyId = addTurn(channelId, "model", raw);
+  if (input.narration === true) markNarrated(replyId);
   if (!result.touchedPersonalData) {
     // Store the emotion-tag-stripped reply — the tag is noise in recall.
     void remember(speakerName, said, text);

@@ -4,7 +4,10 @@ import { cachedUpcomingCanvas, canvasEnabled } from "../canvas/feed.js";
 import { createEvent, deleteEvent, listEventsBetween, updateEvent } from "../google/calendar.js";
 import { addExpense, getMonthlyBudget, listExpenses, removeExpense, setMonthlyBudget, updateExpense } from "../memory/budget.js";
 import { completeTodo, listOpenTodos } from "../memory/todos.js";
-import { handleApi, type AppDeps } from "./api.js";
+import { handleApi, type AppDeps, type ChatEvent } from "./api.js";
+import { messageOf } from "./chat-core.js";
+import { getSetting } from "../memory/settings.js";
+import { getLatestTurns, getTurnsAfter, narratedAmong } from "../memory/shortterm.js";
 import { loadWebFiles, WEB_HEADERS, type WebFile } from "./web-files.js";
 
 // The listener for Shiro Home. Everything it answers is in api.ts; this file only does what a web
@@ -34,7 +37,49 @@ export function realDeps(): AppDeps {
     removeExpense,
     getMonthlyBudget,
     setMonthlyBudget,
+    chatTurns: ({ afterId, limit }) => {
+      const key = getSetting("ownerChannelId");
+      if (!key) return { turns: [], narrated: new Set<number>() };
+      const turns = afterId === undefined ? getLatestTurns(key, limit) : getTurnsAfter(key, afterId, limit);
+      return { turns, narrated: narratedAmong(turns.map((t) => t.id)) };
+    },
+    sendChat,
   };
+}
+
+/**
+ * One message from the app, as a turn of the owner's one conversation: the same runTurn a Discord message
+ * goes through (memory, tools, mood, her rules), with a channel that hands each line to `emit` at once.
+ * Queued behind anything else in that conversation. turn.ts is loaded only here, so the routes can be
+ * tested without the model's client.
+ */
+function sendChat(text: string, narration: boolean, emit: (event: ChatEvent) => void): Promise<void> {
+  const key = getSetting("ownerChannelId");
+  const owner = process.env.DISCORD_OWNER_USER_ID;
+  if (!key || !owner) return Promise.reject(new Error("the owner's conversation is not set up yet"));
+  return import("../turn.js").then(
+    ({ runExclusive, runTurn }) =>
+      new Promise<void>((resolve, reject) => {
+        runExclusive(key, async () => {
+          try {
+            await runTurn({
+              channel: { send: async (line) => emit({ type: "line", text: line }), sendTyping: async () => emit({ type: "typing" }), paced: false },
+              channelId: key,
+              isOwner: true,
+              authorId: owner,
+              authorName: "주인님 (앱)",
+              content: text,
+              attachments: [],
+              via: "app",
+              narration,
+            });
+            resolve();
+          } catch (err) {
+            reject(err);
+          }
+        });
+      })
+  );
 }
 
 const digest = (s: string) => createHash("sha256").update(s).digest();
@@ -90,6 +135,26 @@ export function createAppServer(token: string, deps: AppDeps, web: Map<string, W
         return;
       }
       if (!authorized(req, token)) return send(401, { error: "unauthorized" });
+
+      // A message to Shiro: her answer is streamed, one JSON object per line, as she writes it.
+      if (url.pathname === "/api/chat" && req.method === "POST") {
+        const parsed = await readBody(req);
+        const msg = parsed.ok ? messageOf(parsed.body) : null;
+        if (!msg) return send(400, { error: "text is needed (up to 4000 characters)" });
+        res.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store" });
+        const emit = (event: ChatEvent) => {
+          if (!res.writableEnded && !res.destroyed) res.write(`${JSON.stringify(event)}\n`);
+        };
+        try {
+          await deps.sendChat(msg.text, msg.narration, emit);
+          emit({ type: "done" });
+        } catch (err) {
+          console.error("[app] chat failed:", err instanceof Error ? err.message : err);
+          emit({ type: "error", message: "something went wrong" });
+        }
+        res.end();
+        return;
+      }
 
       const parsed = req.method === "GET" || req.method === "DELETE" ? { ok: true as const, body: undefined } : await readBody(req);
       if (!parsed.ok) return send(400, { error: "bad body" });

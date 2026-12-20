@@ -62,6 +62,23 @@ spend(0, "12:24", 6800, "식비", "옥토퍼스", "쌀국수", "shiro");
 for (let d = 1; d <= 28; d++) spend(-dom - (31 - d), "13:00", 5200 + (d % 6) * 700, "식비", "옥토퍼스", "점심"); // last month
 let budget: number | null = 600000;
 
+// The conversation: a little of yesterday and this morning, one question she started, one narrated reply.
+type Turn = { id: number; role: "user" | "model"; text: string; at: number };
+const turns: Turn[] = [];
+const narrated = new Set<number>();
+let nextTurn = 1;
+const say = (role: Turn["role"], text: string, at: number, isNarrated = false) => {
+  turns.push({ id: nextTurn, role, text, at });
+  if (isNarrated) narrated.add(nextTurn);
+  return nextTurn++;
+};
+say("user", "내일 오후 3시에 AI 기말시험이야", now - DAY - 3 * 3600000);
+say("model", "[emotion:surprised]헉 내일이구나!\n[emotion:happy]오늘은 일찍 자, 주인님.", now - DAY - 3 * 3600000 + 30000);
+say("user", "(시로가 먼저 질문했어)", now - 2 * 3600000);
+say("model", "[emotion:happy]주인님, 일어났어? 시험 전에 아침은 먹었어?", now - 2 * 3600000 + 1000);
+say("user", "응 토스트 먹었어", now - 2 * 3600000 + 600000);
+say("model", '[emotion:love]시로가 만족스럽다는 듯 꼬리를 한 번 크게 흔든다.\n"잘했어. 시험 끝나면 맛있는 거 먹자."\n창밖으로 아침 햇살이 길게 들어와 책상 위 노트를 비춘다.', now - 2 * 3600000 + 630000, true);
+
 const deps: AppDeps = {
   now: () => Date.now(),
   listEvents: async (from, to) => events.filter((e) => {
@@ -107,11 +124,36 @@ const deps: AppDeps = {
   },
   getMonthlyBudget: () => budget,
   setMonthlyBudget: (cents) => void (budget = cents),
+  chatTurns: ({ afterId, limit }) => {
+    const list = afterId === undefined ? turns.slice(-limit) : turns.filter((t) => t.id > afterId).slice(0, limit);
+    return { turns: list, narrated: new Set(list.filter((t) => narrated.has(t.id)).map((t) => t.id)) };
+  },
+  // A stand-in Shiro: a typing beat, then her lines one by one, and the exchange kept like runTurn keeps it.
+  sendChat: async (text, isNarrated, emit) => {
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    emit({ type: "typing" });
+    await wait(700);
+    const lines = isNarrated
+      ? ["시로가 고개를 갸웃하며 주인님을 올려다본다.", `"${text.slice(0, 30)}... 라고? 정말?"`, "꼬리 끝이 살짝 말려 올라간다."]
+      : [`"${text.slice(0, 30)}" 말이지?`, "알았어, 주인님. 시로가 기억해 둘게."];
+    for (const line of lines) {
+      emit({ type: "line", text: isNarrated && !line.startsWith('"') ? `-# ${line}` : line });
+      await wait(450);
+    }
+    say("user", text, Date.now());
+    say("model", `[emotion:happy]${lines.join("\n")}`, Date.now(), isNarrated);
+  },
 };
 
 const web = loadWebFiles();
 createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://preview.local");
+  // Preview only: a message from her as if it came in on Discord meanwhile (for the room's polling).
+  if (url.pathname === "/__preview/from-shiro" && req.method === "POST") {
+    say("user", "(시로가 먼저 말을 걸었어)", Date.now());
+    say("model", "[emotion:happy]주인님, 디스코드에서 보낸 말도 여기 보여?", Date.now());
+    return void res.writeHead(204).end();
+  }
   if (!url.pathname.startsWith("/api/")) {
     const file = web.get(url.pathname);
     if (!file) return void res.writeHead(404).end();
@@ -122,6 +164,12 @@ createServer(async (req, res) => {
   const chunks: Buffer[] = [];
   for await (const c of req) chunks.push(c as Buffer);
   const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : undefined;
+  if (url.pathname === "/api/chat" && req.method === "POST") {
+    res.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8" });
+    await deps.sendChat(body.text, body.narration === true, (e) => res.write(`${JSON.stringify(e)}\n`));
+    res.write(`${JSON.stringify({ type: "done" })}\n`);
+    return void res.end();
+  }
   const out = await handleApi({ method: req.method ?? "GET", path: url.pathname, query: Object.fromEntries(url.searchParams), body }, deps);
   res.writeHead(out.status, { "Content-Type": "application/json; charset=utf-8" }).end(JSON.stringify(out.body));
 }).listen(PORT, "127.0.0.1", () => console.log(`preview: http://127.0.0.1:${PORT}  token: ${TOKEN}`));

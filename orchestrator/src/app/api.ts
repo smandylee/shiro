@@ -10,6 +10,7 @@ import {
   type ExpenseSource,
 } from "../budget-core.js";
 import type { AppEvent } from "../google/calendar.js";
+import { toItems, type StoredTurn } from "./chat-core.js";
 
 // The routes of Shiro Home (the app on the phone and the PC). No web server in here: a request comes in
 // as plain values and the answer goes out as a status and a JSON body, and everything it touches comes
@@ -39,7 +40,18 @@ export type AppDeps = {
   removeExpense(id: number): boolean;
   getMonthlyBudget(): number | null;
   setMonthlyBudget(cents: number): void;
+  /** The conversation (the owner's one history): the newest `limit` turns, or those after `afterId`. */
+  chatTurns(q: { afterId?: number; limit: number }): { turns: StoredTurn[]; narrated: Set<number> };
+  /**
+   * Sends the owner's message to Shiro as one turn of that conversation; `emit` is told each line of her
+   * answer as it is ready. Resolves when the turn is over. Used by server.ts, which streams the lines.
+   */
+  sendChat(text: string, narration: boolean, emit: (event: ChatEvent) => void): Promise<void>;
 };
+
+export type ChatEvent = { type: "line"; text: string } | { type: "typing" } | { type: "done" } | { type: "error"; message: string };
+
+const CHAT_PAGE = 60;
 
 const ok = (body: unknown): ApiResponse => ({ status: 200, body });
 const bad = (message: string, status = 400): ApiResponse => ({ status, body: { error: message } });
@@ -144,6 +156,14 @@ export async function handleApi(req: ApiRequest, deps: AppDeps): Promise<ApiResp
       const events = await deps.listEvents(new Date(bounds.fromMs).toISOString(), new Date(bounds.toMs).toISOString());
       const canvas = deps.canvas(366).filter((i) => i.dueMs >= bounds.fromMs && i.dueMs < bounds.toMs);
       return ok({ month: ym, events, canvas });
+    }
+
+    // the conversation (sending a message is streamed: server.ts)
+    if (method === "GET" && a === "chat" && b === "history" && !c) {
+      const after = req.query.after === undefined ? undefined : idOf(req.query.after);
+      if (after === null) return bad("after must be a turn id");
+      const { turns, narrated } = deps.chatTurns({ afterId: after, limit: CHAT_PAGE });
+      return ok({ items: toItems(turns, narrated), lastId: turns.length ? turns[turns.length - 1].id : (after ?? 0) });
     }
 
     // to-dos

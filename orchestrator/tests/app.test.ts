@@ -55,6 +55,24 @@ function makeDeps() {
     },
     getMonthlyBudget: () => budget,
     setMonthlyBudget: (c) => void (budget = c),
+    chatTurns: ({ afterId, limit }) => {
+      const all = [
+        { id: 10, role: "user" as const, text: "안녕", at: NOW },
+        { id: 11, role: "model" as const, text: "[emotion:happy]안녕 주인님", at: NOW + 1 },
+        { id: 12, role: "user" as const, text: "(시로가 먼저 질문했어)", at: NOW + 2 },
+        { id: 13, role: "model" as const, text: "[emotion:happy]점심 뭐 먹었어?", at: NOW + 3 },
+      ];
+      calls.push(`chatTurns ${afterId ?? "-"} ${limit}`);
+      const turns = afterId === undefined ? all.slice(-limit) : all.filter((t) => t.id > afterId).slice(0, limit);
+      return { turns, narrated: new Set<number>() };
+    },
+    sendChat: async (text, narration, emit) => {
+      calls.push(`sendChat ${text} ${narration}`);
+      if (text === "fail") throw new Error("model down");
+      emit({ type: "typing" });
+      emit({ type: "line", text: "응!" });
+      emit({ type: "line", text: narration ? "-# 시로가 고개를 끄덕인다." : "알았어" });
+    },
   };
   return { deps, calls, expenses };
 }
@@ -235,6 +253,45 @@ console.log("7 listener: no token or a wrong one is 401; bad JSON is 400; only /
   await new Promise<void>((resolve) => server.close(() => resolve()));
 }
 console.log("8 pages: only the folder's own files by exact name, with a strict content policy; the data still needs the token");
+
+// 9. the conversation: history as shown, and a message whose answer is streamed line by line
+{
+  const { deps, calls } = makeDeps();
+  const first = await call(deps, "GET", "/api/chat/history");
+  assert.equal(first.status, 200);
+  const page = first.body as { items: { id: number; from: string; first?: boolean; lines: { text: string }[] }[]; lastId: number };
+  assert.deepEqual(page.items.map((i) => [i.id, i.from]), [[10, "owner"], [11, "shiro"], [13, "shiro"]], "the stand-in turn is not shown");
+  assert.equal(page.items[1].lines[0].text, "안녕 주인님", "her tag is taken out");
+  assert.equal(page.items[2].first, true);
+  assert.equal(page.lastId, 13);
+  const after = (await call(deps, "GET", "/api/chat/history", undefined, { after: "11" })).body as { items: { id: number }[]; lastId: number };
+  assert.deepEqual(after.items.map((i) => i.id), [13]);
+  const none = (await call(deps, "GET", "/api/chat/history", undefined, { after: "13" })).body as { items: unknown[]; lastId: number };
+  assert.deepEqual([none.items.length, none.lastId], [0, 13], "nothing new: the same last id back");
+  assert.equal((await call(deps, "GET", "/api/chat/history", undefined, { after: "x" })).status, 400);
+  assert.ok(calls.includes("chatTurns - 60") && calls.includes("chatTurns 11 60"));
+
+  const TOKEN9 = "chat-test-token-0123456789";
+  const server = createAppServer(TOKEN9, deps, new Map());
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const say = (body: unknown, token = TOKEN9) =>
+    fetch(`${base}/api/chat`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const events = async (res: Response) => (await res.text()).trim().split("\n").map((l) => JSON.parse(l));
+
+  const res = await say({ text: "안녕", narration: true });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type") ?? "", /ndjson/);
+  assert.deepEqual(await events(res), [{ type: "typing" }, { type: "line", text: "응!" }, { type: "line", text: "-# 시로가 고개를 끄덕인다." }, { type: "done" }]);
+  assert.ok(calls.includes("sendChat 안녕 true"));
+  assert.deepEqual(await events(await say({ text: "fail" })), [{ type: "error", message: "something went wrong" }], "a failing turn ends with an error, nothing more");
+  assert.equal((await say({ text: "" })).status, 400, "an empty message");
+  assert.equal((await say({ text: "가".repeat(4001) })).status, 400, "a message that is too long");
+  assert.equal((await say({ text: "안녕" }, "wrong-token-0123456789")).status, 401, "no token, no Shiro");
+  assert.ok(!calls.some((c) => c.startsWith("sendChat ") && c.includes("가가가")), "a refused message never reaches her");
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+}
+console.log("9 conversation: history without stand-ins or tags; a message streams typing, her lines, done; bad or unauthorised ones never reach her");
 
 console.log("ok");
 process.exit(0);

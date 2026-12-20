@@ -18,9 +18,29 @@ const pruneChannel = db.prepare(
    )`
 );
 
-export function addTurn(channelId: string, role: "user" | "model", text: string): void {
-  insertTurn.run(channelId, role, text, Date.now());
+/** Stores one turn; returns its id. */
+export function addTurn(channelId: string, role: "user" | "model", text: string): number {
+  const id = Number(insertTurn.run(channelId, role, text, Date.now()).lastInsertRowid);
   pruneChannel.run(channelId, channelId);
+  dropOrphanMarks.run();
+  return id;
+}
+
+// Which of her replies were written as narration (the narration room, in Discord or the app). The
+// history itself keeps only the words; Shiro Home needs to know how to show an old reply again.
+db.exec("CREATE TABLE IF NOT EXISTS narrated_turns (turn_id INTEGER PRIMARY KEY)");
+const insertNarrated = db.prepare("INSERT OR IGNORE INTO narrated_turns (turn_id) VALUES (?)");
+const dropOrphanMarks = db.prepare("DELETE FROM narrated_turns WHERE turn_id NOT IN (SELECT id FROM turns)");
+
+export function markNarrated(turnId: number): void {
+  insertNarrated.run(turnId);
+}
+
+/** The ids among `ids` that are narrated replies. */
+export function narratedAmong(ids: number[]): Set<number> {
+  if (ids.length === 0) return new Set();
+  const rows = db.prepare(`SELECT turn_id FROM narrated_turns WHERE turn_id IN (${ids.map(() => "?").join(",")})`).all(...ids) as { turn_id: number }[];
+  return new Set(rows.map((r) => r.turn_id));
 }
 
 const selectLast = db.prepare(
@@ -63,6 +83,16 @@ export function getTurnsAfter(
     created_at: number;
   }[];
   return rows.map((r) => ({ id: r.id, role: r.role, text: r.text, at: r.created_at }));
+}
+
+const selectLatestWithIds = db.prepare(
+  "SELECT id, role, text, created_at FROM turns WHERE channel_id = ? ORDER BY id DESC LIMIT ?"
+);
+
+/** The newest `limit` turns with their ids, oldest first — for showing the conversation in Shiro Home. */
+export function getLatestTurns(channelId: string, limit: number): { id: number; role: "user" | "model"; text: string; at: number }[] {
+  const rows = selectLatestWithIds.all(channelId, limit) as { id: number; role: "user" | "model"; text: string; created_at: number }[];
+  return rows.reverse().map((r) => ({ id: r.id, role: r.role, text: r.text, at: r.created_at }));
 }
 
 const selectFirstSince = db.prepare("SELECT MIN(id) AS id FROM turns WHERE channel_id = ? AND created_at >= ?");

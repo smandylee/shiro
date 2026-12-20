@@ -25,6 +25,7 @@ let main = null;
 let nav = null;
 let clock = null;
 let loadedAt = 0;
+let renderSeq = 0;
 
 function route() {
   const [name, arg] = location.hash.replace(/^#\/?/, "").split("/");
@@ -75,13 +76,20 @@ async function render() {
     if (a.dataset.route === name) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   }
+  // Each screen draws into its own box, which is shown only if it is still the screen asked for:
+  // otherwise a slow screen finishing late would paint over the one switched to meanwhile.
+  const mine = ++renderSeq;
+  const view = h("div", { class: "view" });
   show(main, h("p", { class: "loading" }, "불러오는 중…"));
   try {
     const screen = await SCREENS[name]();
-    await screen.render(main, { arg, go, reload: render });
+    await screen.render(view, { arg, go, reload: render });
+    if (mine !== renderSeq) return;
+    show(main, view);
     loadedAt = Date.now();
     window.scrollTo(0, 0);
   } catch (err) {
+    if (mine !== renderSeq) return;
     if (err instanceof AuthError) {
       token.clear();
       return showLogin("토큰이 바뀌었거나 맞지 않아요. 다시 넣어 주세요.");

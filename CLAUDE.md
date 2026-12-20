@@ -52,7 +52,9 @@ orchestrator/   TS, ESM, tsx로 실행. VM(홍콩 Lightsail)에서 systemd로 24
     mood.ts           기분과 "남은 마음" (계산·문구는 mood-core.ts, 새벽 회고는 mood-learn.ts)
   src/browser.ts      브라우저 도구: 요청 검증, 결과 정제, 같은 턴 승인 거부
   src/app/            "시로 홈" 웹앱: api.ts(경로, 의존성 주입이라 DB 없이 시험), server.ts(토큰 없으면 꺼짐, /api 는 토큰 필수),
-                      web-files.ts(web/ 폴더의 파일만 정확한 이름으로 내줌), web/(화면: 빌드 없는 HTML·CSS·JS 모듈)
+                      web-files.ts(web/ 폴더의 파일만 정확한 이름으로 내줌), web/(화면: 빌드 없는 HTML·CSS·JS 모듈),
+                      chat-core.ts(대화 기록을 앱에 보이는 모양으로). 앱의 대화는 디스코드와 **같은 기록**(주인님 DM 키)에
+                      `runTurn` 으로 들어간다 (통로만 다르고 `paced: false` 라 타이핑 멈춤 없음). 답은 `POST /api/chat` 이 한 줄씩 흘려보낸다
   src/avatar/bridge.ts  WebSocket 서버(:18790), 토큰 인증, 클라이언트 역할(avatar/dev/minecraft)
 avatar/         Electron, CommonJS. 로컬 PC에서 투명 오버레이로.
   renderer/app.js       레이어 합성 + 애니메이션 루프
@@ -135,7 +137,7 @@ orchestrator 로직은 모델·DB를 가짜로 바꿔 단위로 시험하고, �
 
 1. 서버 `~/orchestrator/src`가 **직전에 배포한 커밋과 같은지** 비교한다 (줄바꿈 CRLF는 무시).
    서버에서만 고친 게 있으면 덮어쓰지 말고 보고한다.
-2. **처리 중인 답이 없는지** 본다 (저널의 마지막 `[DM]` 뒤에 `emotion=` 줄이 있어야 한다).
+2. **처리 중인 답이 없는지** 본다 (저널의 마지막 `[DM]`(`[DM voice]`·`[DM app]` 포함) 뒤에 `emotion=` 줄이 있어야 한다).
    재시작하면 쓰던 답이 끊긴다.
 3. 바뀐 파일만 `src.new-<시각>`에 올려 체크섬을 맞추고, 이름만 바꿔 교체한 뒤
    `sudo systemctl restart shiro-orchestrator`, 저널에서 `logged in as` 를 확인한다.
