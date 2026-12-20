@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { describeVerdict, verifyExec, type Verdict } from "./verify-core.js";
+import { note } from "../mind.js";
 
 const GATEWAY_URL = process.env.OPENCLAW_GATEWAY_URL ?? "http://127.0.0.1:18789";
 // Where OpenClaw keeps the default agent's session transcripts (it runs as the same user on the server).
@@ -106,5 +107,6 @@ ${command}
   const verdict = await checkTranscript(user, command);
   const said = describeVerdict(verdict);
   console.log(`[openclaw] verify ${user}: ${said.log}`);
+  note("command", verdict.kind === "match" ? "did" : "failed", command, said.log);
   return `${clipped}\n\n${said.owner}`;
 }

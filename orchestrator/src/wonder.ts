@@ -4,6 +4,7 @@ import { SYSTEM_PROMPT } from "./persona.js";
 import { getSetting, setSetting } from "./memory/settings.js";
 import { addCuriosity, recentlyAsked } from "./memory/curiosity.js";
 import { renderProfile } from "./memory/profile.js";
+import { note } from "./mind.js";
 import { recordUsage } from "./memory/usage.js";
 
 // Things she wonders about with no conversation to prompt them.
@@ -143,5 +144,6 @@ export async function maybeWonder(now: Date, generate: Generate = askModel): Pro
   setSetting("wonderAt", String(t));
   setSetting("wonderThemes", JSON.stringify([...recentThemes, theme.id].slice(-THEME_MEMORY)));
   console.log(`[wonder] she wondered (${theme.label}): ${text}`);
+  note("wonder", "noticed", `궁금해짐: ${text}`, theme.label);
   return true;
 }

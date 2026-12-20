@@ -15,6 +15,7 @@ import { maybeLearnProfile } from "./memory/profile-learn.js";
 import { maybeReflectOnDay } from "./memory/mood-learn.js";
 import { maybeLearnSelf } from "./memory/self-learn.js";
 import { moodBlock } from "./memory/mood.js";
+import { mindBlock, note, recentTalkBlock } from "./mind.js";
 import { wokeToday } from "./wake.js";
 import { findConflicts, rankCandidates, type Candidate } from "./attention-core.js";
 import { notifyOn } from "./notify-prefs.js";
@@ -127,6 +128,7 @@ async function maybeBrief(now: Date, channelId: string, channel: SendableChannel
   // overlapping events) counts as already raised, so the next tick doesn't say it again.
   for (const key of raisedKeys) markNotifiedStmt.run(key, now.getTime());
   console.log("[proactive] morning briefing sent");
+  note("briefing", "said", parseEmotionTag(raw).text.split("\n")[0] ?? "", BRIEFING_MODE === "wake" ? "주인님 하루 시작" : "정해진 시각");
   return true;
 }
 
@@ -280,6 +282,7 @@ async function maybeAttention(now: Date, channelId: string, channel: SendableCha
     await deliver(channelId, to, raw);
     for (const i of items) for (const key of i.keys) markNotifiedStmt.run(key, now.getTime());
     console.log(`[proactive] attention: ${items.map((i) => i.source).join(",")}`);
+    note("attention", "said", items.map((i) => i.text).join(" / "), "지금 챙길 것");
   }
 }
 
@@ -336,7 +339,9 @@ async function compose(instruction: string, data: string): Promise<string | null
           ],
         },
       ],
-      config: { systemInstruction: SYSTEM_PROMPT + moodBlock() },
+      // The briefing and the alerts are written without the conversation otherwise: last night's
+      // "I think I'm catching a cold" has to reach the morning greeting.
+      config: { systemInstruction: SYSTEM_PROMPT + moodBlock() + mindBlock() + recentTalkBlock() },
     });
 
     const u = res.usageMetadata;

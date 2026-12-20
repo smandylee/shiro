@@ -1,5 +1,6 @@
 import { getSetting, setSetting } from "./memory/settings.js";
 import { isWake, newDevices, type WakeConfig } from "./wake-core.js";
+import { note } from "./mind.js";
 
 // When the owner's day starts, for the morning briefing (SHIRO_BRIEFING=wake).
 //
@@ -41,6 +42,7 @@ function arrive(now: number, via: string): boolean {
     setSetting(WOKE_AT, String(now));
     const away = lastActive === null ? "unknown" : `${((now - lastActive) / 3600e3).toFixed(1)}h`;
     console.log(`[wake] the owner's day started (${via}, away ${away})`);
+    note("wake", "noticed", "주인님 하루 시작", `${via.startsWith("opened on") ? "기기 연결" : "첫 메시지"}, ${away} 만에`);
   }
   touch(now, wake);
   return wake;

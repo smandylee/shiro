@@ -3,6 +3,8 @@ import { SYSTEM_PROMPT, parseEmotionTag } from "./persona.js";
 import { getSetting } from "./memory/settings.js";
 import { ASKED, addTurn, getLastTurn, getRecentHistory, hasUnansweredQuestion } from "./memory/shortterm.js";
 import { recordUsage } from "./memory/usage.js";
+import { mindBlock, note } from "./mind.js";
+import { moodBlock } from "./memory/mood.js";
 import { sayAndSpeak } from "./avatar/speak.js";
 import { setWatchListener, type ScreenCapture } from "./avatar/bridge.js";
 
@@ -89,6 +91,7 @@ async function remark(frame: ScreenCapture, getChannel: GetChannel): Promise<voi
     addTurn(channelId, "user", isQuestion ? ASKED : WATCH_NOTE);
     addTurn(channelId, "model", raw);
     console.log(`[watch] remark${isQuestion ? " (question)" : ""}: ${text}`);
+    note("watch", "said", text, "화면 보고");
   } finally {
     busy = false;
   }
@@ -122,7 +125,7 @@ async function compose(frame: ScreenCapture, channelId: string, canAsk: boolean)
       },
     ],
     // A remark is only worth making while it's still about what's on screen.
-    config: { systemInstruction: SYSTEM_PROMPT, thinkingConfig: { thinkingBudget: 0 } },
+    config: { systemInstruction: SYSTEM_PROMPT + moodBlock() + mindBlock(), thinkingConfig: { thinkingBudget: 0 } },
   });
 
   const u = res.usageMetadata;

@@ -59,6 +59,7 @@ import {
 import { moodBlock } from "../memory/mood.js";
 import { openItemsBlock } from "../open-items.js";
 import { nowText } from "../clock.js";
+import { mindBlock } from "../mind.js";
 import {
   MAX_NOTES,
   addNote,
@@ -1167,6 +1168,9 @@ export async function chat(history: ChatTurn[], userMessage: string, opts: ChatO
       `평소 답에는 쓰지 않고 느낌이 바뀔 때만 쓴다. 표시에 대해 말하거나 설명하지 않는다.`;
     // Open to-dos and deadlines, so the owner saying one is done closes it (open-items.ts).
     systemInstruction += openItemsBlock();
+    // What she has been doing elsewhere (questions held back, things noticed, commands that failed):
+    // the conversation alone does not show it. Only the owner's chat; nothing when nothing happened.
+    systemInstruction += mindBlock();
     systemInstruction += moodBlock();
     systemInstruction += OWNER_INTIMACY;
     // persona.ts only names "헤헤", and the model fills the gap with other laughs; its own earlier

@@ -13,6 +13,7 @@ import {
 import { recall } from "./memory/longterm.js";
 import { listFacts, renderProfile } from "./memory/profile.js";
 import { moodBlock } from "./memory/mood.js";
+import { mindBlock, note } from "./mind.js";
 import {
   addCuriosity,
   askableCuriosities,
@@ -125,6 +126,7 @@ export async function maybeChat(now: Date, channelId: string, channel: SendableC
   if (result === "drop") {
     markDropped(pick.id);
     console.log(`[chatter] dropped (no longer makes sense): ${pick.text}`);
+    note("chatter", "dropped", pick.text, "이미 답이 나왔거나 일이 안 일어남");
     return; // the next one waits for the next tick
   }
 
@@ -135,6 +137,7 @@ export async function maybeChat(now: Date, channelId: string, channel: SendableC
   addTurn(channelId, "model", result);
   markAsked(pick.id);
   console.log(`[chatter] Shiro asked about: ${pick.text}`);
+  note("chatter", "said", text, `궁금했던 것: ${pick.text}`);
 }
 
 /* ---------- after a conversation: what did she wonder about? ---------- */
@@ -251,11 +254,18 @@ async function noteCuriosities(now: Date, channelId: string): Promise<void> {
   }
 
   for (const id of doneTodos) {
-    if (completeTodo(id)) console.log(`[chatter] closed to-do #${id} from the conversation: ${openTodos.find((t) => t.id === id)?.text}`);
+    if (completeTodo(id)) {
+      const what = openTodos.find((t) => t.id === id)?.text ?? `#${id}`;
+      console.log(`[chatter] closed to-do #${id} from the conversation: ${what}`);
+      note("todo", "did", `할 일 닫음: ${what}`, "대화에서 끝냈다고 함");
+    }
   }
   for (const id of doneCanvas) {
     const title = await markCanvasDone(id);
-    if (title) console.log(`[chatter] marked Canvas item done from the conversation: ${title}`);
+    if (title) {
+      console.log(`[chatter] marked Canvas item done from the conversation: ${title}`);
+      note("todo", "did", `Canvas 과제 완료 표시: ${title}`, "대화에서 냈다고 함");
+    }
   }
 
   let added = 0;
@@ -315,7 +325,7 @@ async function compose(now: Date, channelId: string, pick: Curiosity, lastAt: nu
         },
       ],
       config: {
-        systemInstruction: SYSTEM_PROMPT + moodBlock(),
+        systemInstruction: SYSTEM_PROMPT + moodBlock() + mindBlock(),
         responseMimeType: "application/json",
         responseSchema: {
           type: Type.OBJECT,
@@ -339,6 +349,7 @@ async function compose(now: Date, channelId: string, pick: Curiosity, lastAt: nu
     }
     if (parsed.decision === "hold") {
       console.log(`[chatter] holding off for the mood: ${reason}`);
+      note("chatter", "held", pick.text, reason || "분위기");
       return "hold";
     }
     if (typeof parsed.message !== "string" || !parsed.message.trim()) return null;
