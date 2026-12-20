@@ -100,6 +100,7 @@
   - 시로의 머릿속(`mind_log`)에 "행동 (OpenClaw 통과)": 함/막힘/실패와 이유.
   - 서버 시험(진짜 게이트웨이·플러그인, 가짜 행동): 허락 → 한 번 실행 / 규칙 위반 → 안 함 / STOP → 막힘 / 위조 표 → 403 / 비밀 없음 → 401. 모두 통과.
   - 서버 설정: 플러그인 `~/openclaw-plugins/shiro-actions`(링크 설치), `/etc/shiro.env` 에 `SHIRO_ACTION_SECRET` 추가(값은 서버에만). 시험용 `shiro-probe` 는 지움.
+  - **서버 반영 (12/20)**: 이전 코드 `src.prev-20261220-174720`. 되돌리기: `cd ~/orchestrator && mv src src.bad-<시각> && mv src.prev-20261220-174720 src && sudo systemctl restart shiro-orchestrator`.
   - 끄기: `/etc/shiro.env` 에서 `SHIRO_ACTION_SECRET` 줄을 빼고 시로 재시작 → 예전처럼 직접 한다.
 - **다음 후보**: 더 많은 행동을 통과시키기(노트 저장·개발 배포 등) · 승인이 필요한 행동을 OpenClaw 승인으로 · 무시당한 **주제**도 배우기(지금은 시간대만) · 1~2주 뒤 질문 수·답장률 비교.
 
