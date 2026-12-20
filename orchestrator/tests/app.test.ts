@@ -178,7 +178,7 @@ console.log("6 unknown routes are 404; a failing dependency is a plain 500");
 {
   const { deps } = makeDeps();
   const TOKEN = "test-token-0123456789";
-  const server = createAppServer(TOKEN, deps);
+  const server = createAppServer(TOKEN, deps, new Map());
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const get = (path: string, token?: string) => fetch(base + path, token ? { headers: { Authorization: `Bearer ${token}` } } : {});
@@ -190,7 +190,7 @@ console.log("6 unknown routes are 404; a failing dependency is a plain 500");
   assert.equal(ok.status, 200);
   assert.deepEqual(await ok.json(), { ok: true });
   assert.equal(ok.headers.get("cache-control"), "no-store");
-  assert.equal((await get("/", TOKEN)).status, 404, "only /api is served here");
+  assert.equal((await get("/", TOKEN)).status, 404, "no pages loaded: nothing but /api");
 
   const post = (body: string) => fetch(`${base}/api/expenses`, { method: "POST", headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" }, body });
   assert.equal((await post(JSON.stringify({ amount: 10 }))).status, 200);
@@ -200,6 +200,41 @@ console.log("6 unknown routes are 404; a failing dependency is a plain 500");
   await new Promise<void>((resolve) => server.close(() => resolve()));
 }
 console.log("7 listener: no token or a wrong one is 401; bad JSON is 400; only /api is served");
+
+// 8. the app's own pages: exactly the files in the folder, nothing else, no token needed, no data in them
+{
+  const { mkdirSync, writeFileSync } = await import("node:fs");
+  const { loadWebFiles } = await import("../src/app/web-files.js");
+  const dir = mkdtempSync(join(tmpdir(), "shiro-web-"));
+  writeFileSync(join(dir, "index.html"), "<!doctype html><title>시로 홈</title>");
+  writeFileSync(join(dir, "app.js"), "export {};");
+  writeFileSync(join(dir, ".secret.js"), "no");
+  writeFileSync(join(dir, "notes.txt"), "no");
+  mkdirSync(join(dir, "sub"));
+  writeFileSync(join(dir, "sub", "deep.js"), "no");
+  const web = loadWebFiles(dir);
+  assert.deepEqual([...web.keys()].sort(), ["/", "/app.js", "/index.html"], "dotfiles, unknown types and subfolders are left out");
+  assert.equal(loadWebFiles(join(dir, "missing")).size, 0, "no folder: no pages, no crash");
+
+  const server = createAppServer("pages-test-token-0123456789", makeDeps().deps, web);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const page = await fetch(base + "/");
+  assert.equal(page.status, 200, "the page needs no token");
+  assert.match(page.headers.get("content-type") ?? "", /text\/html/);
+  assert.match(page.headers.get("content-security-policy") ?? "", /default-src 'self'/);
+  assert.match(page.headers.get("content-security-policy") ?? "", /frame-ancestors 'none'/);
+  assert.equal(page.headers.get("x-content-type-options"), "nosniff");
+  assert.match(await page.text(), /시로 홈/);
+  assert.match((await fetch(base + "/app.js")).headers.get("content-type") ?? "", /javascript/);
+  for (const path of ["/notes.txt", "/.secret.js", "/sub/deep.js", "/../api.ts", "/%2e%2e/api.ts", "/app.js/", "/APP.JS", "//app.js"]) {
+    assert.equal((await fetch(base + path)).status, 404, `not served: ${path}`);
+  }
+  assert.equal((await fetch(base + "/", { method: "POST" })).status, 404, "pages are only read");
+  assert.equal((await fetch(base + "/api/today")).status, 401, "the data still needs the token");
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+}
+console.log("8 pages: only the folder's own files by exact name, with a strict content policy; the data still needs the token");
 
 console.log("ok");
 process.exit(0);

@@ -51,6 +51,8 @@ orchestrator/   TS, ESM, tsx로 실행. VM(홍콩 Lightsail)에서 systemd로 24
   src/memory/         SQLite(단기·설정·연락처·할일·사용량·프로필·기분·궁금증) + 장기기억(벡터도 SQLite, `SHIRO_MEMORY_STORE`; Pinecone은 선택·미러)
     mood.ts           기분과 "남은 마음" (계산·문구는 mood-core.ts, 새벽 회고는 mood-learn.ts)
   src/browser.ts      브라우저 도구: 요청 검증, 결과 정제, 같은 턴 승인 거부
+  src/app/            "시로 홈" 웹앱: api.ts(경로, 의존성 주입이라 DB 없이 시험), server.ts(토큰 없으면 꺼짐, /api 는 토큰 필수),
+                      web-files.ts(web/ 폴더의 파일만 정확한 이름으로 내줌), web/(화면: 빌드 없는 HTML·CSS·JS 모듈)
   src/avatar/bridge.ts  WebSocket 서버(:18790), 토큰 인증, 클라이언트 역할(avatar/dev/minecraft)
 avatar/         Electron, CommonJS. 로컬 PC에서 투명 오버레이로.
   renderer/app.js       레이어 합성 + 애니메이션 루프
@@ -72,6 +74,7 @@ cd avatar && node tools/preview-tail.mjs 34 3 5   # Electron 없이 그림으로
 cd avatar && node tools/record-demo.mjs          # 진짜 렌더러를 크롬으로 녹화해 README 용 GIF 로 (puppeteer-core·ffmpeg 필요)
 cd avatar && npx electron tools/test-browser.js  # 브라우저 안전 규칙 시험 (진짜 Electron 필요, 창이 잠깐 뜬다)
 cd orchestrator && npx tsx tests/browser.test.ts && npx tsx tests/bridge-roles.test.ts   # 브리지·브라우저 서버 쪽 시험
+cd orchestrator && npx tsx tests/app-preview.ts  # 시로 홈을 가짜 데이터로 띄움 (http://127.0.0.1:18801, DB 없이 돌아서 맥북에서도 됨)
 ```
 
 테스트 스위트는 없지만, **안전 규칙이 걸린 곳(브라우저, 브리지 역할)은 시험 파일이 있다** — 고치면 위 시험을 돌린다.
@@ -116,6 +119,8 @@ orchestrator 로직은 모델·DB를 가짜로 바꿔 단위로 시험하고, �
   비교가 안 되니 다시 임베딩해야 한다. DB에 쓰는 스크립트는 **`ubuntu`로** 돌린다 (root로 돌리면 파일 소유가 바뀐다).
 - **`SHIRO_PRESENCE=1`은 개발자 포털에서 Presence Intent를 켠 뒤에만 넣는다.** 안 켠 채로 넣으면
   디스코드가 로그인을 거부해서 시로가 아예 안 켜진다. 접속 기기는 봇과 같은 서버에 있어야 보인다.
+- **시로 홈 화면(`app/web/`)에서 데이터는 전부 글자로만 넣는다** (`ui.js`의 `h()` — `innerHTML` 금지). 캘린더 제목·지출 메모는 남이 쓴 글일 수 있다.
+  페이지는 CSP 가 `style-src 'self'` 라 `style="…"` 속성은 막힌다 — 바뀌는 값은 `el.style.x = …`(CSSOM)로 넣는다.
 - **지금 시각은 메시지 끝에 붙인다** (`clock.ts`의 `nowText`). 시스템 프롬프트 앞쪽에 넣으면 매분 바뀌어 Gemini의
   캐시가 깨진다. 예전엔 대화에 날짜가 아예 없어서 "내일"을 틀리고, 날짜를 알아내려 웹 검색까지 했다 (WORKLOG 11/27).
 - **응답이 갑자기 몇 분씩 느려지면 서비스부터 재시작한다.** 서버·네트워크·모델은 정상이고

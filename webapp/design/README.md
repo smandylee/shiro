@@ -1,7 +1,8 @@
 # Shiro Home — design mockups
 
-Mockups for a planned personal web app (PWA, phone and desktop): the owner's day, Google Calendar, a budget in
-Hong Kong dollars, and a chat room with Shiro. Not built yet; these are the reference for building it.
+Mockups for a personal web app (PWA, phone and desktop): the owner's day, Google Calendar, a budget in
+Hong Kong dollars, and a chat room with Shiro. The app built from them is in `orchestrator/src/app/web/`
+(today, calendar and budget so far; the chat room is next).
 
 | File | Screen |
 |---|---|

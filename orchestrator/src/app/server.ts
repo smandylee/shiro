@@ -5,9 +5,11 @@ import { createEvent, deleteEvent, listEventsBetween, updateEvent } from "../goo
 import { addExpense, getMonthlyBudget, listExpenses, removeExpense, setMonthlyBudget, updateExpense } from "../memory/budget.js";
 import { completeTodo, listOpenTodos } from "../memory/todos.js";
 import { handleApi, type AppDeps } from "./api.js";
+import { loadWebFiles, WEB_HEADERS, type WebFile } from "./web-files.js";
 
 // The listener for Shiro Home. Everything it answers is in api.ts; this file only does what a web
-// server must: check who is asking, read the request, write the answer.
+// server must: check who is asking, read the request, write the answer. It also hands out the app's
+// own pages (web-files.ts), which hold no data and need no token; every /api/ route does.
 //
 // Fail closed, like the avatar bridge: without SHIRO_APP_TOKEN (16 characters or more) it does not
 // start at all. It listens on 127.0.0.1 unless SHIRO_APP_HOST says otherwise, and the way to use it
@@ -69,15 +71,24 @@ function readBody(req: IncomingMessage): Promise<{ ok: true; body: unknown } | {
 }
 
 /** The server, not yet listening. Exported so it can be tested on any port with stand-in deps. */
-export function createAppServer(token: string, deps: AppDeps): Server {
+export function createAppServer(token: string, deps: AppDeps, web: Map<string, WebFile> = loadWebFiles()): Server {
   return createServer(async (req, res) => {
     const send = (status: number, body: unknown) => {
       res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
       res.end(JSON.stringify(body));
     };
     try {
-      const url = new URL(req.url ?? "/", "http://app.local");
-      if (!url.pathname.startsWith("/api/")) return send(404, { error: "not found" });
+      // A path is taken as it is: "//app.js" would otherwise be read as the host "app.js" with path "/".
+      const raw = req.url ?? "/";
+      if (!raw.startsWith("/") || raw.startsWith("//")) return send(404, { error: "not found" });
+      const url = new URL(raw, "http://app.local");
+      if (!url.pathname.startsWith("/api/")) {
+        const file = req.method === "GET" || req.method === "HEAD" ? web.get(url.pathname) : undefined;
+        if (!file) return send(404, { error: "not found" });
+        res.writeHead(200, { "Content-Type": file.type, "Content-Length": file.body.length, ...WEB_HEADERS });
+        res.end(req.method === "HEAD" ? undefined : file.body);
+        return;
+      }
       if (!authorized(req, token)) return send(401, { error: "unauthorized" });
 
       const parsed = req.method === "GET" || req.method === "DELETE" ? { ok: true as const, body: undefined } : await readBody(req);

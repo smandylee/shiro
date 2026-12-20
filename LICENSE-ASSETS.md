@@ -14,6 +14,7 @@ code. It is licensed separately under
 | `avatar/mouth-mask*.png` | Masks derived from the illustration |
 | `avatar/mesh/built/` | Mesh-engine layers and sprites derived from the illustration |
 | `docs/images/` | Images rendered from the artwork for this documentation |
+| `orchestrator/src/app/web/*.png` | Shiro Home's app icons and profile picture, cropped from the base illustration |
 
 ## In plain words
 
