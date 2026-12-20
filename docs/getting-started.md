@@ -90,7 +90,7 @@ The ones that shape how she behaves:
 | `SHIRO_PRESENCE` | off | `1` lets `wake` see which devices you are connected on (the status word is ignored, so an always-idle status is fine). Switch on the **Presence Intent** (Developer Portal → Bot) first: without it Discord refuses the login. Works only in a server you share with the bot. Without it, `wake` goes by your messages alone. |
 | `SHIRO_BRIEFING_HOUR` | `8` | Morning briefing hour in `clock` mode (a late one is still sent until `SHIRO_BRIEFING_LATEST_HOUR`, `12`). |
 | `SHIRO_QUIET_START` / `_END` | `23` / `8` | To-do nudges stay silent in this window. |
-| `SHIRO_CHATTER_IDLE_MIN` | `30` | She never starts a conversation sooner than this after you last wrote. |
+| `SHIRO_CHATTER_IDLE_MIN` | `20` | She never starts a conversation sooner than this after the last message. Past it, a need to talk builds with the quiet and decides when (about an hour; sooner when she has things to ask, later after a talkative day; `drive-core.ts`). |
 | `SHIRO_WONDER_GAP_MIN` | `30` | Minimum gap between questions she thinks up on her own. |
 | `SHIRO_PROFILE_HOUR`, `SHIRO_MOOD_HOUR` | `4` | When the nightly learning and mood reflection run. |
 | `TTS_PROVIDER` | `typecast` | `elevenlabs` for ElevenLabs. |

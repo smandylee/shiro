@@ -6,6 +6,7 @@ import {
   ASKED,
   addTurn,
   getLastTurn,
+  countOwnerTurnsSince,
   getRecentTurnsWithTime,
   getTurnsAfter,
   hasUnansweredQuestion,
@@ -14,6 +15,7 @@ import { recall } from "./memory/longterm.js";
 import { listFacts, renderProfile } from "./memory/profile.js";
 import { moodBlock } from "./memory/mood.js";
 import { mindBlock, note } from "./mind.js";
+import { connectionDrive, DEFAULT_DRIVE, type DriveConfig } from "./drive-core.js";
 import {
   addCuriosity,
   askableCuriosities,
@@ -50,8 +52,12 @@ const TZ = process.env.SHIRO_TZ ?? "Asia/Hong_Kong";
 
 // A conversation counts as over once it has been quiet this long; only then is it read for curiosity.
 const CONVERSATION_OVER_MS = Number(process.env.SHIRO_CURIOSITY_AFTER_MIN ?? 10) * 60 * 1000;
-// Never break into a live conversation.
-const OWNER_IDLE_MS = Number(process.env.SHIRO_CHATTER_IDLE_MIN ?? 30) * 60 * 1000;
+// When she reaches out is decided by her need to talk (drive-core.ts), which never builds inside
+// this floor, so she never breaks into a live conversation.
+const DRIVE: DriveConfig = { ...DEFAULT_DRIVE, floorMs: Number(process.env.SHIRO_CHATTER_IDLE_MIN ?? 20) * 60 * 1000 };
+const TZ_OFFSET_MS = Number(process.env.SHIRO_TZ_OFFSET_MIN ?? 480) * 60_000;
+/** The start of the owner's calendar day. */
+const startOfDay = (ms: number) => Math.floor((ms + TZ_OFFSET_MS) / 86_400_000) * 86_400_000 - TZ_OFFSET_MS;
 // While she still knows little about the owner, she may be curious about that too.
 const SHORT_PROFILE = 15;
 const MIN_USER_TURNS_TO_READ = 2;
@@ -99,7 +105,8 @@ export async function maybeChat(now: Date, channelId: string, channel: SendableC
   if (Number(getSetting("chatterMutedUntil") ?? 0) > now.getTime()) return;
 
   const last = getLastTurn(channelId);
-  if (last && now.getTime() - last.at < OWNER_IDLE_MS) return;
+  const quietMs = last ? now.getTime() - last.at : Number.POSITIVE_INFINITY;
+  if (quietMs <= DRIVE.floorMs) return; // cheap: nothing else is looked at during a conversation
   // A question she asked on her own is still unanswered: don't pile another on
   // top, however long ago it was. It stays quiet until the owner writes again.
   if (hasUnansweredQuestion(channelId)) return;
@@ -107,6 +114,12 @@ export async function maybeChat(now: Date, channelId: string, channel: SendableC
   if (now.getTime() < Number(getSetting("chatterHeldUntil") ?? 0) && last?.at === Number(getSetting("chatterHeldAtTurn") ?? -1)) return;
 
   let askable = askableCuriosities(now.getTime());
+  // Does she want to talk yet? Quiet builds the need; things to ask build it faster; a day full of talk slower.
+  const situation = { quietMs: Math.min(quietMs, 24 * 3600_000), askable: askable.length, ownerTurnsToday: countOwnerTurnsSince(channelId, startOfDay(now.getTime())) };
+  const drive = connectionDrive(situation, DRIVE);
+  if (drive < DRIVE.threshold) return;
+  const why = `대화하고 싶음 ${drive.toFixed(2)} · 조용 ${Math.round(situation.quietMs / 60_000)}분 · 물을 것 ${situation.askable}개 · 오늘 주인님 말 ${situation.ownerTurnsToday}번`;
+
   if (askable.length === 0) {
     // Nothing that can be asked yet. Rather than say nothing until the owner
     // happens to give her something to wonder about, she may think of her own.
@@ -136,8 +149,8 @@ export async function maybeChat(now: Date, channelId: string, channel: SendableC
   addTurn(channelId, "user", ASKED);
   addTurn(channelId, "model", result);
   markAsked(pick.id);
-  console.log(`[chatter] Shiro asked about: ${pick.text}`);
-  note("chatter", "said", text, `궁금했던 것: ${pick.text}`);
+  console.log(`[chatter] Shiro asked about: ${pick.text} (${why})`);
+  note("chatter", "said", text, why);
 }
 
 /* ---------- after a conversation: what did she wonder about? ---------- */

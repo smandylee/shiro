@@ -95,6 +95,15 @@ export function getLatestTurns(channelId: string, limit: number): { id: number; 
   return rows.reverse().map((r) => ({ id: r.id, role: r.role, text: r.text, at: r.created_at }));
 }
 
+const countOwnerSince = db.prepare(
+  "SELECT COUNT(*) AS n FROM turns WHERE channel_id = ? AND role = 'user' AND created_at >= ? AND text NOT LIKE '(시로가%' AND text NOT LIKE '(게임을 구경%'"
+);
+
+/** How many times the owner has written since `sinceMs` (the stand-ins for her speaking first are not counted). */
+export function countOwnerTurnsSince(channelId: string, sinceMs: number): number {
+  return (countOwnerSince.get(channelId, sinceMs) as { n: number }).n;
+}
+
 const selectFirstSince = db.prepare("SELECT MIN(id) AS id FROM turns WHERE channel_id = ? AND created_at >= ?");
 
 /**
