@@ -77,6 +77,7 @@
 - `/tools/invoke`(모델 없이 도구를 바로 부르는 창구)는 있지만 **`exec` 를 기본으로 막는다**. 주인님 결정: 그 차단은 풀지 않고(3안) 지금 경로에 검증을 붙인다.
 - **바꾼 것**: `openclaw/verify-core.ts`(기록 JSONL 에서 exec 호출·결과를 읽어 판정, 순수 함수) + `client.ts`(끝나면 `sessions.json` → 그 세션 기록 파일을 읽어 판정,
   답 끝에 한 줄 붙이고 `[openclaw] verify …` 로그. 지시문에 "안 되면 다른 방법·다른 위치로 다시 시도하지 않는다" 추가). 시험 `tests/openclaw-verify.test.ts`(맥북), 실제 과거 기록 5세션에 적용해 확인.
+- **서버 반영 (12/20)**: 이전 코드 `src.prev-20261220-135905`. 되돌리기: `cd ~/orchestrator && mv src src.bad-<시각> && mv src.prev-20261220-135905 src && sudo systemctl restart shiro-orchestrator`.
 - **아직**: PC 가 붙어 있을 때 실제 명령으로 끝까지 확인(승인 대기 → PC 에서 승인 → 일치). PC 쪽 실행 승인(`ask: on-miss`)이 어떻게 뜨는지도 그때 본다.
 - **다음 후보**: 마음 루프(공유 무대 + 욕구 하나) 설계, 그 행동을 OpenClaw 경계로 통과시키기 (12/20 대화).
 
