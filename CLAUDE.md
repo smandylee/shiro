@@ -113,6 +113,8 @@ orchestrator 로직은 모델·DB를 가짜로 바꿔 단위로 시험하고, �
   (`browser.ts`). Electron 창을 `show()` 했다가 `hide()` 하면 그 뒤에 다른 출처로 이동한 페이지가 클릭을 못 받는다 — 숨기지 말고 `destroy()` 후 새로 만든다.
 - **셸 명령은 OpenClaw 게이트웨이(서버에서 돈다)를 거치고, 게이트웨이의 `exec` 는 짝지어진 노드(주인님 PC)에 묶여 있다.** 시로 쪽 연동은 `openclaw/client.ts`
   의 `runApprovedCommand` 하나뿐이다(가드레일 파일). 메일·일정·노트는 OpenClaw 를 거치지 않고 구글 API 를 직접 부른다.
+  **실행 결과는 OpenClaw 에이전트의 말이 아니라 그 세션 기록 파일로 확인한다** (`verify-core.ts`: 일치/불일치/실행 안 함/승인 대기/오류, 로그 `[openclaw] verify`).
+  실제로 PC 가 안 붙어 있을 때 에이전트가 gateway·sandbox 로 **다시 시도한 기록**이 있다 (WORKLOG 12/20). `/tools/invoke` 는 `exec` 를 기본 차단하고, 그 차단은 풀지 않기로 했다(주인님 결정).
 - **`ownerTools` 의 도구 선언을 바꾸면 올리기 전에 서버에서 실제 모델에 보내 스키마가 받아들여지는지 확인한다.** 도구 목록은 매 턴 같이 가서, 거부되면 **모든 대화가 실패**한다
   (서버의 `/etc/shiro.env` 를 읽어 `@google/genai` 로 선언 하나만 보내 보는 짧은 스크립트로 된다).
 - **장기기억은 서버 자신의 SQLite에 있다** (`memory/localstore.ts`, 벡터는 BLOB, 전부 RAM에 올려 내적으로 비교).
