@@ -9,6 +9,7 @@
 import { createServer } from "node:http";
 import { handleApi, type AppDeps } from "../src/app/api.js";
 import { loadWebFiles, WEB_HEADERS } from "../src/app/web-files.js";
+import { attachedNote, messageOf } from "../src/app/chat-core.js";
 import type { Expense } from "../src/budget-core.js";
 import type { AppEvent } from "../src/google/calendar.js";
 
@@ -129,13 +130,17 @@ const deps: AppDeps = {
     return { turns: list, narrated: new Set(list.filter((t) => narrated.has(t.id)).map((t) => t.id)) };
   },
   // A stand-in Shiro: a typing beat, then her lines one by one, and the exchange kept like runTurn keeps it.
-  sendChat: async (text, isNarrated, emit) => {
+  sendChat: async ({ text: words, narration: isNarrated, files }, emit) => {
+    const note = attachedNote(files);
+    const text = [words, note].filter(Boolean).join("\n");
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
     emit({ type: "typing" });
     await wait(700);
     const lines = isNarrated
       ? ["시로가 고개를 갸웃하며 주인님을 올려다본다.", `"${text.slice(0, 30)}... 라고? 정말?"`, "꼬리 끝이 살짝 말려 올라간다."]
-      : [`"${text.slice(0, 30)}" 말이지?`, "알았어, 주인님. 시로가 기억해 둘게."];
+      : files.length
+        ? [`${files.length}개 받았어! ${files.map((f) => `${f.name}(${Math.round(f.data.length / 1024)}KB)`).join(", ")}`, "잘 볼게, 주인님."]
+        : [`"${text.slice(0, 30)}" 말이지?`, "알았어, 주인님. 시로가 기억해 둘게."];
     for (const line of lines) {
       emit({ type: "line", text: isNarrated && !line.startsWith('"') ? `-# ${line}` : line });
       await wait(450);
@@ -166,7 +171,9 @@ createServer(async (req, res) => {
   const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : undefined;
   if (url.pathname === "/api/chat" && req.method === "POST") {
     res.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8" });
-    await deps.sendChat(body.text, body.narration === true, (e) => res.write(`${JSON.stringify(e)}\n`));
+    const msg = messageOf(body);
+    if (!msg) return void res.writeHead(400, { "Content-Type": "application/json" }).end('{"error":"bad message"}');
+    await deps.sendChat(msg, (e) => res.write(`${JSON.stringify(e)}\n`));
     res.write(`${JSON.stringify({ type: "done" })}\n`);
     return void res.end();
   }

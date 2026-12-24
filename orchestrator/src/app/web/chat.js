@@ -2,14 +2,22 @@
 // room write to the same history), so what was said there shows here and she remembers both. Two tabs:
 // 대화 (her usual replies) and 나레이션 (written like a story; narration lines are shown small and grey).
 // Her answer streams in line by line; new messages (her own questions, Discord) appear by checking every
-// few seconds while the room is open.
+// few seconds while the room is open. Photos and files can go with a message (the clip button, pasting,
+// or dropping them on the room); photos are made smaller on the device first.
 
-import { h, show, toast } from "/ui.js";
+import { h, icon, show, toast } from "/ui.js";
 import { api, token, AuthError } from "/api.js";
 import { dayKey, hhmm, longDate } from "/time.js";
 
 const ROOM_KEY = "shiro-home-room";
 const POLL_MS = 5000;
+const MAX_FILES = 4;
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
+const MAX_FILES_BYTES = 20 * 1024 * 1024;
+const PHOTO_EDGE = 2048;
+// What she can read (turn.ts): pictures, PDFs and plain text.
+const ACCEPT = "image/*,application/pdf,text/*,.txt,.md,.csv,.tsv,.json,.yaml,.yml,.log,.ics,.srt";
+const ATTACHED = /^\[첨부: (.+)\]$/;
 
 function savedRoom() {
   try {
@@ -31,7 +39,13 @@ export async function render(main, { reload }) {
   const log = h("div", { class: "chatlog", role: "log", "aria-live": "polite", "aria-label": "대화" });
   const input = h("textarea", { class: "composer-input", rows: 1, maxlength: 4000, placeholder: "시로에게 말하기…", "aria-label": "메시지" });
   const sendBtn = h("button", { type: "submit", class: "btn primary composer-send" }, "보내기");
-  const composer = h("form", { class: "composer" }, input, sendBtn);
+  /** Chosen to go with the next message: { file, url } (url: a preview of a photo). */
+  let picked = [];
+  const tray = h("div", { class: "tray", "aria-label": "첨부할 파일" });
+  tray.hidden = true;
+  const picker = h("input", { type: "file", multiple: true, accept: ACCEPT, class: "visually-hidden", tabindex: "-1", "aria-hidden": "true" });
+  const attachBtn = h("button", { type: "button", class: "btn ghost composer-attach", "aria-label": "사진이나 파일 첨부", onClick: () => picker.click() }, icon("clip", 22));
+  const composer = h("form", { class: "composer" }, attachBtn, picker, input, sendBtn);
   const tabs = h(
     "div",
     { class: "tabs", role: "tablist", "aria-label": "대화방" },
@@ -72,7 +86,7 @@ export async function render(main, { reload }) {
     },
     "로그아웃"
   );
-  const box = h("section", { class: "card chat", "aria-label": "시로와 대화" }, h("div", { class: "chat-head" }, h("img", { class: "chat-face", src: "/shiro-face.png", alt: "" }), h("b", null, "시로"), tabs, h("span", { class: "spacer" }), logout), log, composer);
+  const box = h("section", { class: "card chat", "aria-label": "시로와 대화" }, h("div", { class: "chat-head" }, h("img", { class: "chat-face", src: "/shiro-face.png", alt: "" }), h("b", null, "시로"), tabs, h("span", { class: "spacer" }), logout), log, tray, composer);
   show(main, box);
 
   const nearBottom = () => log.scrollHeight - log.scrollTop - log.clientHeight < 120;
@@ -87,6 +101,8 @@ export async function render(main, { reload }) {
   }
 
   function lineEl(line) {
+    const att = ATTACHED.exec(line.text);
+    if (att) return h("p", { class: "attached" }, icon("clip", 14), att[1]);
     return h("p", { class: line.narration ? "narr" : null }, line.text);
   }
 
@@ -99,7 +115,7 @@ export async function render(main, { reload }) {
       "div",
       { class: mine ? "msg owner" : "msg shiro", "data-id": item.id },
       !mine ? (groupStart ? h("img", { class: "msg-face", src: "/shiro-face.png", alt: "" }) : h("span", { class: "msg-face" })) : null,
-      h("div", { class: "msg-body" }, item.first ? h("p", { class: "msg-note" }, `시로가 먼저 말 걸었어 · ${hhmm(item.at)}`) : null, body, h("p", { class: "msg-time" }, hhmm(item.at)))
+      h("div", { class: "msg-body" }, body, h("p", { class: "msg-time" }, hhmm(item.at)))
     );
   }
 
@@ -150,9 +166,31 @@ export async function render(main, { reload }) {
   composer.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const text = input.value.trim();
-    if (!text || sending) return;
+    if ((!text && picked.length === 0) || sending) return;
     sending = true;
     sendBtn.disabled = true;
+    attachBtn.disabled = true;
+    const sent = picked;
+    let files;
+    try {
+      files = await Promise.all(sent.map((p) => encode(p.file)));
+    } catch {
+      toast("파일을 읽지 못했어요", { error: true });
+      sending = false;
+      sendBtn.disabled = false;
+      attachBtn.disabled = false;
+      return;
+    }
+    const total = files.reduce((n, f) => n + f.bytes, 0);
+    if (files.some((f) => f.bytes > MAX_FILE_BYTES) || total > MAX_FILES_BYTES) {
+      toast("파일이 너무 커요 (한 개 10MB, 모두 20MB까지)", { error: true });
+      sending = false;
+      sendBtn.disabled = false;
+      attachBtn.disabled = false;
+      return;
+    }
+    picked = [];
+    drawTray();
     input.value = "";
     grow();
     log.querySelector(".chat-empty")?.remove();
@@ -161,7 +199,9 @@ export async function render(main, { reload }) {
     const pending = h("div", { class: "pending" });
     const mark = dayMark(now);
     if (mark) pending.append(mark);
-    pending.append(bubble({ id: 0, from: "owner", at: now, lines: text.split("\n").filter(Boolean).map((t) => ({ text: t, narration: false })) }));
+    const mine = bubble({ id: 0, from: "owner", at: now, lines: text.split("\n").filter(Boolean).map((t) => ({ text: t, narration: false })) });
+    if (sent.length) mine.querySelector(".bubble").prepend(sentFiles(sent));
+    pending.append(mine);
     const reply = h("div", { class: room === "narration" ? "bubble shiro narrated" : "bubble shiro" });
     const typing = h("p", { class: "typing", "aria-label": "시로가 쓰는 중" }, h("i"), h("i"), h("i"));
     reply.append(typing);
@@ -172,7 +212,7 @@ export async function render(main, { reload }) {
     let failed = false;
     let got = 0;
     try {
-      await stream(text, room === "narration", (event) => {
+      await stream({ text, narration: room === "narration", files: files.map(({ name, type, data }) => ({ name, type, data })) }, (event) => {
         if (event.type === "line") {
           const narration = event.text.startsWith("-# ");
           const stick = nearBottom();
@@ -191,6 +231,7 @@ export async function render(main, { reload }) {
       typing.remove();
       sending = false;
       sendBtn.disabled = false;
+      attachBtn.disabled = false;
     }
     if (failed && got === 0) reply.append(h("p", { class: "narr" }, "답을 받지 못했어요. 잠시 뒤 다시 보내 주세요."));
 
@@ -217,6 +258,72 @@ export async function render(main, { reload }) {
     lastFrom = last ? (last.classList.contains("owner") ? "owner" : "shiro") : null;
   }
 
+  // ---- attaching ----
+  function add(list) {
+    for (const file of list) {
+      if (picked.length >= MAX_FILES) {
+        toast(`한 번에 ${MAX_FILES}개까지 보낼 수 있어요`, { error: true });
+        break;
+      }
+      picked.push({ file, url: file.type.startsWith("image/") ? URL.createObjectURL(file) : null });
+    }
+    drawTray();
+  }
+  function drawTray() {
+    tray.replaceChildren(
+      ...picked.map((p, i) =>
+        h(
+          "div",
+          { class: "chip" },
+          p.url ? h("img", { src: p.url, alt: "" }) : icon("clip", 16),
+          h("span", null, p.file.name || "사진"),
+          h(
+            "button",
+            {
+              type: "button",
+              class: "chip-x",
+              "aria-label": `${p.file.name || "사진"} 빼기`,
+              onClick: () => {
+                picked.splice(i, 1);
+                drawTray();
+              },
+            },
+            icon("close", 14)
+          )
+        )
+      )
+    );
+    tray.hidden = picked.length === 0;
+  }
+  picker.addEventListener("change", () => {
+    add([...picker.files]);
+    picker.value = "";
+    if (!coarse) input.focus();
+  });
+  input.addEventListener("paste", (ev) => {
+    const files = [...(ev.clipboardData?.files ?? [])];
+    if (files.length) {
+      ev.preventDefault();
+      add(files);
+    }
+  });
+  box.addEventListener("dragover", (ev) => {
+    if ([...(ev.dataTransfer?.types ?? [])].includes("Files")) {
+      ev.preventDefault();
+      box.classList.add("dropping");
+    }
+  });
+  box.addEventListener("dragleave", (ev) => {
+    if (!box.contains(ev.relatedTarget)) box.classList.remove("dropping");
+  });
+  box.addEventListener("drop", (ev) => {
+    box.classList.remove("dropping");
+    if (ev.dataTransfer?.files?.length) {
+      ev.preventDefault();
+      add([...ev.dataTransfer.files]);
+    }
+  });
+
   // ---- what arrives meanwhile (her questions, Discord) ----
   const timer = setInterval(async () => {
     if (!box.isConnected) return clearInterval(timer);
@@ -230,15 +337,61 @@ export async function render(main, { reload }) {
   }, POLL_MS);
 }
 
+/** What was sent, in the owner's bubble until the kept message replaces it. */
+function sentFiles(sent) {
+  return h(
+    "div",
+    { class: "sent-files" },
+    sent.map((p) => (p.url ? h("img", { src: p.url, alt: p.file.name || "사진" }) : h("p", { class: "attached" }, icon("clip", 14), p.file.name)))
+  );
+}
+
+/** A file as it is sent: photos made smaller first (as JPEG, longest side 2048), other files as they are. */
+async function encode(file) {
+  let blob = file;
+  let name = file.name || "photo.jpg";
+  let type = file.type || "application/octet-stream";
+  if (type.startsWith("image/") && type !== "image/gif") {
+    const small = await shrink(file).catch(() => null);
+    if (small && small.size < file.size) {
+      blob = small;
+      type = "image/jpeg";
+      name = name.replace(/\.[^.]+$/, "") + ".jpg";
+    }
+  }
+  const data = await base64(blob);
+  return { name, type, data, bytes: blob.size };
+}
+
+async function shrink(file) {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, PHOTO_EDGE / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close?.();
+  return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("no image"))), "image/jpeg", 0.85));
+}
+
+function base64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",", 2)[1] ?? "");
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
 /** Sends one message; `onEvent` gets each event of her streamed answer. */
-async function stream(text, narration, onEvent) {
+async function stream(message, onEvent) {
   const t = token.get();
   let res;
   try {
     res = await fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json", ...(t ? { Authorization: `Bearer ${t}` } : {}) },
-      body: JSON.stringify({ text, narration }),
+      body: JSON.stringify(message),
     });
   } catch {
     throw new Error("서버에 연결하지 못했어요. Tailscale이 켜져 있는지 확인해 주세요.");

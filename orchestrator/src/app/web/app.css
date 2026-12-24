@@ -328,6 +328,19 @@ dialog.sheet .note { font-size: 13px; color: var(--muted); }
 }
 .composer-input:focus { outline: none; border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); }
 .composer-send { min-height: 48px; }
+.composer-attach { min-height: 48px; min-width: 48px; padding: 0; color: var(--muted); }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.tray { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 12px 0; border-top: 1px solid var(--line); }
+.tray + .composer { border-top: 0; }
+.chip { display: flex; align-items: center; gap: 6px; max-width: 220px; padding: 4px 4px 4px 6px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); font-size: 13px; }
+.chip img { width: 36px; height: 36px; object-fit: cover; border-radius: 8px; }
+.chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip-x { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; }
+.chip-x:hover { background: var(--ground); }
+.sent-files { display: flex; flex-wrap: wrap; gap: 6px; }
+.sent-files img { max-width: 200px; max-height: 200px; border-radius: 12px; object-fit: cover; }
+.bubble .attached { display: flex; align-items: center; gap: 6px; font-size: 13px; opacity: 0.8; }
+.card.chat.dropping { outline: 2px dashed var(--blue); outline-offset: -6px; }
 @media (max-width: 899px) {
   .card.chat { height: calc(100vh - 64px - 32px - 70px); height: calc(100dvh - 64px - 32px - 70px - env(safe-area-inset-bottom)); border-radius: 16px; }
   .chatlog { padding: 12px; }

@@ -2,7 +2,7 @@
 //
 //   cd orchestrator && npx tsx tests/chat-core.test.ts
 import assert from "node:assert/strict";
-import { messageOf, toItems, type StoredTurn } from "../src/app/chat-core.js";
+import { attachedNote, MAX_FILE_BYTES, messageOf, toItems, type StoredTurn } from "../src/app/chat-core.js";
 
 const at = 1_800_000_000_000;
 const turns: StoredTurn[] = [
@@ -34,9 +34,28 @@ assert.deepEqual(items[4].lines.map((l) => l.narration), [true, false, false], "
 assert.ok(items[1].lines.every((l) => !l.narration), "an ordinary reply has no narration");
 console.log("3 a narrated reply: lines without a quoted line are narration");
 
-assert.deepEqual(messageOf({ text: "  안녕\r\n시로  " }), { text: "안녕\n시로", narration: false });
-assert.deepEqual(messageOf({ text: "장면", narration: true }), { text: "장면", narration: true });
-assert.deepEqual(messageOf({ text: "x", narration: "yes" }), { text: "x", narration: false }, "only true turns narration on");
+assert.deepEqual(messageOf({ text: "  안녕\r\n시로  " }), { text: "안녕\n시로", narration: false, files: [] });
+assert.deepEqual(messageOf({ text: "장면", narration: true }), { text: "장면", narration: true, files: [] });
+assert.deepEqual(messageOf({ text: "x", narration: "yes" }), { text: "x", narration: false, files: [] }, "only true turns narration on");
 for (const bad of [null, [], "text", {}, { text: "" }, { text: "   " }, { text: 5 }, { text: "가".repeat(4001) }]) assert.equal(messageOf(bad), null, JSON.stringify(bad)?.slice(0, 30));
 console.log("4 a message: 1 to 4000 characters of text, narration only when it is true");
+
+// files: with words or alone; at most 4, 10 MB each, 20 MB in all; a name, a type, base64
+const png = { name: "영수증.png", type: "image/png", data: Buffer.from("not really a png").toString("base64") };
+const withFile = messageOf({ text: "이거 봐", files: [png] });
+assert.equal(withFile?.files.length, 1);
+assert.equal(withFile?.files[0].data.toString(), "not really a png");
+assert.equal(messageOf({ files: [png] })?.text, "", "a file alone is a message");
+assert.equal(messageOf({ text: "x", files: [png, png, png, png, png] }), null, "five files");
+assert.equal(messageOf({ text: "x", files: [{ ...png, data: "%%%" }] }), null, "not base64");
+assert.equal(messageOf({ text: "x", files: [{ ...png, type: "image" }] }), null, "not a type");
+assert.equal(messageOf({ text: "x", files: [{ ...png, data: "" }] }), null, "empty");
+const big = Buffer.alloc(MAX_FILE_BYTES + 1).toString("base64");
+assert.equal(messageOf({ text: "x", files: [{ ...png, data: big }] }), null, "over 10 MB");
+const nine = Buffer.alloc(9 * 1024 * 1024).toString("base64");
+assert.equal(messageOf({ text: "x", files: [{ ...png, data: nine }, { ...png, data: nine }, { ...png, data: nine }] }), null, "over 20 MB in all");
+assert.equal(messageOf({ text: "x", files: [{ ...png, name: "../../etc/passwd" }] })?.files[0].name, "....etcpasswd", "no paths in a name");
+assert.equal(attachedNote([withFile!.files[0], { name: "a.pdf", type: "application/pdf", data: Buffer.from("x") }]), "[첨부: 사진 영수증.png, 파일 a.pdf]");
+assert.equal(attachedNote([]), "");
+console.log("5 files with a message: checked here, the note that stays in the conversation");
 console.log("all chat-core tests passed");

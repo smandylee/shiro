@@ -58,6 +58,7 @@ orchestrator/   TS, ESM, tsx로 실행. VM(홍콩 Lightsail)에서 systemd로 24
                       web-files.ts(web/ 폴더의 파일만 정확한 이름으로 내줌), web/(화면: 빌드 없는 HTML·CSS·JS 모듈),
                       chat-core.ts(대화 기록을 앱에 보이는 모양으로). 앱의 대화는 디스코드와 **같은 기록**(주인님 DM 키)에
                       `runTurn` 으로 들어간다 (통로만 다르고 `paced: false` 라 타이핑 멈춤 없음). 답은 `POST /api/chat` 이 한 줄씩 흘려보낸다
+                      첨부는 같은 요청에 base64 로(4개·10MB·모두 20MB, `chat-core.ts` 의 `messageOf`), 파일은 저장하지 않고 `[첨부: …]` 한 줄만 기록에 남는다
   src/avatar/bridge.ts  WebSocket 서버(:18790), 토큰 인증, 클라이언트 역할(avatar/dev/minecraft)
 avatar/         Electron, CommonJS. 로컬 PC에서 투명 오버레이로.
   renderer/app.js       레이어 합성 + 애니메이션 루프

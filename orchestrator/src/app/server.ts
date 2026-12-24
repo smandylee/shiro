@@ -5,7 +5,7 @@ import { createEvent, deleteEvent, listEventsBetween, updateEvent } from "../goo
 import { addExpense, getMonthlyBudget, listExpenses, removeExpense, setMonthlyBudget, updateExpense } from "../memory/budget.js";
 import { completeTodo, listOpenTodos } from "../memory/todos.js";
 import { handleApi, type AppDeps, type ChatEvent } from "./api.js";
-import { messageOf } from "./chat-core.js";
+import { attachedNote, MAX_FILES_BYTES, messageOf, type ChatMessage } from "./chat-core.js";
 import { getSetting } from "../memory/settings.js";
 import { getLatestTurns, getTurnsAfter, narratedAmong } from "../memory/shortterm.js";
 import { loadWebFiles, WEB_HEADERS, type WebFile } from "./web-files.js";
@@ -53,7 +53,7 @@ export function realDeps(): AppDeps {
  * Queued behind anything else in that conversation. turn.ts is loaded only here, so the routes can be
  * tested without the model's client.
  */
-function sendChat(text: string, narration: boolean, emit: (event: ChatEvent) => void): Promise<void> {
+function sendChat({ text, narration, files }: ChatMessage, emit: (event: ChatEvent) => void): Promise<void> {
   const key = getSetting("ownerChannelId");
   const owner = process.env.DISCORD_OWNER_USER_ID;
   if (!key || !owner) return Promise.reject(new Error("the owner's conversation is not set up yet"));
@@ -68,8 +68,9 @@ function sendChat(text: string, narration: boolean, emit: (event: ChatEvent) => 
               isOwner: true,
               authorId: owner,
               authorName: "주인님 (앱)",
-              content: text,
-              attachments: [],
+              // What was attached stays in the conversation as a line (the files themselves are not kept).
+              content: [text, attachedNote(files)].filter(Boolean).join("\n"),
+              attachments: files.map((f) => ({ name: f.name, contentType: f.type, size: f.data.length, data: f.data })),
               via: "app",
               narration,
             });
@@ -90,13 +91,13 @@ function authorized(req: IncomingMessage, token: string): boolean {
   return timingSafeEqual(digest(given), digest(token));
 }
 
-function readBody(req: IncomingMessage): Promise<{ ok: true; body: unknown } | { ok: false }> {
+function readBody(req: IncomingMessage, limit = MAX_BODY): Promise<{ ok: true; body: unknown } | { ok: false }> {
   return new Promise((resolve) => {
     let size = 0;
     const chunks: Buffer[] = [];
     req.on("data", (chunk: Buffer) => {
       size += chunk.length;
-      if (size > MAX_BODY) {
+      if (size > limit) {
         resolve({ ok: false });
         req.destroy();
         return;
@@ -138,15 +139,16 @@ export function createAppServer(token: string, deps: AppDeps, web: Map<string, W
 
       // A message to Shiro: her answer is streamed, one JSON object per line, as she writes it.
       if (url.pathname === "/api/chat" && req.method === "POST") {
-        const parsed = await readBody(req);
+        // Files come along as base64: a third more than their size, plus the words.
+        const parsed = await readBody(req, Math.ceil((MAX_FILES_BYTES * 4) / 3) + 64 * 1024);
         const msg = parsed.ok ? messageOf(parsed.body) : null;
-        if (!msg) return send(400, { error: "text is needed (up to 4000 characters)" });
+        if (!msg) return send(400, { error: "words or files are needed (up to 4000 characters, 4 files, 10 MB each, 20 MB in all)" });
         res.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store" });
         const emit = (event: ChatEvent) => {
           if (!res.writableEnded && !res.destroyed) res.write(`${JSON.stringify(event)}\n`);
         };
         try {
-          await deps.sendChat(msg.text, msg.narration, emit);
+          await deps.sendChat(msg, emit);
           emit({ type: "done" });
         } catch (err) {
           console.error("[app] chat failed:", err instanceof Error ? err.message : err);

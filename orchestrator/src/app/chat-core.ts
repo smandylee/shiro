@@ -57,11 +57,42 @@ export function toItems(turns: StoredTurn[], narrated: Set<number>): ChatItem[] 
 }
 
 export const MAX_MESSAGE = 4000;
+export const MAX_FILES = 4;
+export const MAX_FILE_BYTES = 10 * 1024 * 1024;
+export const MAX_FILES_BYTES = 20 * 1024 * 1024;
 
-/** What the app may send as one message, or null. */
-export function messageOf(body: unknown): { text: string; narration: boolean } | null {
+/** A file sent with a message: what Shiro is shown (turn.ts decides what she can read). */
+export type ChatFile = { name: string; type: string; data: Buffer };
+export type ChatMessage = { text: string; narration: boolean; files: ChatFile[] };
+
+const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+
+/** What the app may send as one message (words, files or both), or null. */
+export function messageOf(body: unknown): ChatMessage | null {
   const o = body !== null && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>) : null;
   const text = typeof o?.text === "string" ? o.text.replace(/\r\n?/g, "\n").trim() : "";
-  if (text.length < 1 || text.length > MAX_MESSAGE) return null;
-  return { text, narration: o?.narration === true };
+  if (text.length > MAX_MESSAGE) return null;
+  const raw = o?.files === undefined ? [] : o.files;
+  if (!Array.isArray(raw) || raw.length > MAX_FILES) return null;
+  const files: ChatFile[] = [];
+  let total = 0;
+  for (const f of raw) {
+    const r = f !== null && typeof f === "object" ? (f as Record<string, unknown>) : {};
+    const name = typeof r.name === "string" ? r.name.replace(/[\u0000-\u001f/\\]/g, "").trim().slice(0, 120) : "";
+    const type = typeof r.type === "string" ? r.type.trim().toLowerCase() : "";
+    if (!name || !/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(type) || typeof r.data !== "string" || !BASE64.test(r.data)) return null;
+    const data = Buffer.from(r.data, "base64");
+    total += data.length;
+    if (data.length === 0 || data.length > MAX_FILE_BYTES || total > MAX_FILES_BYTES) return null;
+    files.push({ name, type, data });
+  }
+  if (text.length < 1 && files.length === 0) return null;
+  return { text, narration: o?.narration === true, files };
+}
+
+/** The line kept in the conversation for what was attached, so it still shows (and she knows) later. */
+export function attachedNote(files: ChatFile[]): string {
+  if (files.length === 0) return "";
+  const kind = (f: ChatFile) => (f.type.startsWith("image/") ? "사진" : "파일");
+  return `[첨부: ${files.map((f) => `${kind(f)} ${f.name}`).join(", ")}]`;
 }

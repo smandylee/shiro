@@ -44,7 +44,9 @@ export type TurnChannel = {
 };
 
 export type DiscordAttachment = {
-  url: string;
+  /** Where to fetch it (Discord), unless it came with the message already (`data`, Shiro Home). */
+  url?: string;
+  data?: Buffer;
   contentType?: string | null;
   name?: string | null;
   size?: number;
@@ -86,12 +88,17 @@ async function fetchAttachments(attachments: Iterable<DiscordAttachment>): Promi
     }
 
     try {
-      const res = await fetch(att.url);
-      if (!res.ok) {
-        out.unsupported.push(`${name} (다운로드 실패)`);
-        continue;
+      let buf: Buffer;
+      if (att.data) {
+        buf = att.data;
+      } else {
+        const res = att.url ? await fetch(att.url) : null;
+        if (!res?.ok) {
+          out.unsupported.push(`${name} (다운로드 실패)`);
+          continue;
+        }
+        buf = Buffer.from(await res.arrayBuffer());
       }
-      const buf = Buffer.from(await res.arrayBuffer());
 
       if (isInlineMedia(mime)) {
         out.media.push({ mimeType: mime, data: buf.toString("base64") });

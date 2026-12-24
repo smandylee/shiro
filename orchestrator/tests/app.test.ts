@@ -66,8 +66,8 @@ function makeDeps() {
       const turns = afterId === undefined ? all.slice(-limit) : all.filter((t) => t.id > afterId).slice(0, limit);
       return { turns, narrated: new Set<number>() };
     },
-    sendChat: async (text, narration, emit) => {
-      calls.push(`sendChat ${text} ${narration}`);
+    sendChat: async ({ text, narration, files }, emit) => {
+      calls.push(`sendChat ${text} ${narration}${files.length ? ` files:${files.map((f) => `${f.name}/${f.type}/${f.data.length}`).join(",")}` : ""}`);
       if (text === "fail") throw new Error("model down");
       emit({ type: "typing" });
       emit({ type: "line", text: "응!" });
